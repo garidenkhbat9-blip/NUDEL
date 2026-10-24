@@ -10,10 +10,9 @@ const UB_CENTER: [number, number] = [106.9176, 47.9189];
 
 // Map styles
 const STYLES = {
-  day: "https://tiles.openfreemap.org/styles/liberty",
-  night: "https://tiles.openfreemap.org/styles/dark",
+  day: "/styles/day.json",
+  night: "/styles/night.json",
 };
-
 // Find root container
 const app = document.querySelector<HTMLDivElement>("#app");
 
@@ -102,15 +101,16 @@ function setActiveTheme(theme: "day" | "night") {
 }
 
 dayButton?.addEventListener("click", () => {
+  currentTheme = "day";
   map.setStyle(STYLES.day);
   setActiveTheme("day");
 });
 
 nightButton?.addEventListener("click", () => {
+  currentTheme = "night";
   map.setStyle(STYLES.night);
   setActiveTheme("night");
 });
-
 homeButton?.addEventListener("click", () => {
   map.flyTo({
     center: UB_CENTER,
@@ -119,5 +119,72 @@ homeButton?.addEventListener("click", () => {
     bearing: 0,
     speed: 1.2,
     essential: true,
+  });
+});
+
+let currentTheme: "day" | "night" = "day";
+
+function add3DBuildings() {
+  if (map.getLayer("runub-3d-buildings")) return;
+
+  // Our OpenFreeMap style uses this vector source.
+  if (!map.getSource("openmaptiles")) {
+    console.warn("OpenMapTiles source not found");
+    return;
+  }
+
+  const layers = map.getStyle().layers;
+
+  // Keep map labels above the 3D buildings.
+  const labelLayer = layers.find(
+    (layer) =>
+      layer.type === "symbol" &&
+      layer.layout &&
+      "text-field" in layer.layout
+  );
+
+  map.addLayer(
+    {
+      id: "runub-3d-buildings",
+      type: "fill-extrusion",
+      source: "openmaptiles",
+      "source-layer": "building",
+      minzoom: 14,
+      filter: ["!=", ["get", "hide_3d"], true],
+      paint: {
+        "fill-extrusion-color":
+          currentTheme === "day" ? "#C7CFD3" : "#344968",
+
+        "fill-extrusion-height": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          14, 0,
+          15, ["coalesce", ["get", "render_height"], 8]
+        ],
+
+        "fill-extrusion-base": [
+          "coalesce",
+          ["get", "render_min_height"],
+          0
+        ],
+
+        "fill-extrusion-opacity": 0.85
+      }
+    },
+    labelLayer?.id
+  );
+}
+
+// Runs again whenever Day/Night changes.
+map.on("style.load", add3DBuildings);
+
+// Tilt camera so the buildings are visible.
+map.once("load", () => {
+  map.easeTo({
+    zoom: 16,
+    pitch: 55,
+    bearing: -15,
+    duration: 1500
   });
 });
