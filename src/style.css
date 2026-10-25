@@ -57,6 +57,8 @@ body {
 
 .buttons {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -72,6 +74,37 @@ button {
 button.active {
   background: #79c9e9;
   color: #0c182a;
+}
+
+.setting-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #354760;
+  border-radius: 10px;
+}
+
+.setting-group span {
+  padding: 0 5px;
+  color: #aabbd0;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.setting-group button {
+  padding: 7px 10px;
+}
+
+html[data-visual-mode="neon"] .brand,
+html[data-visual-mode="neon"] .game-panel {
+  border-color: #3e91b8;
+  box-shadow: 0 0 18px rgba(73, 207, 255, 0.2);
+}
+
+html[data-visual-mode="neon"] .runner-label {
+  border-color: #49cfff;
+  box-shadow: 0 0 14px rgba(73, 207, 255, 0.7);
 }
 
 #status {
@@ -96,6 +129,11 @@ button.active {
   }
 
   .buttons {
+    justify-content: center;
+  }
+
+  .setting-group {
+    flex: 1 1 auto;
     justify-content: center;
   }
 }

@@ -1,4 +1,5 @@
 import { setTheme } from "maplibre-landmarks";
+import type { AllPaintProperties } from "maplibre-gl";
 import {
   Map,
   Marker,
@@ -27,15 +28,73 @@ setWorkerUrl(workerUrl);
 // 1. CONFIG
 // ---------------------------------------------------
 
-type Theme = "day" | "night";
-type AutoPhase = "dawn" | "day" | "dusk" | "night";
+type VisualMode = "normal" | "neon";
+type TimeMode = "auto" | "day" | "night";
+type Phase = "day" | "night";
+type ThemeKey = `${VisualMode}-${Phase}`;
 type Territory = "owned" | "enemy" | "neutral";
 
 const UB_CENTER: [number, number] = [106.9176, 47.9189];
 
-const STYLES = {
+const STYLES: Record<Phase, string> = {
   day: "/styles/day.json",
   night: "/styles/night.json",
+};
+
+const THEMES = {
+  "normal-day": {
+    background: "#eef3f1",
+    road: "#ffffff",
+    roadGlow: "#d9e1e8",
+    building: "#d8c3a0",
+    park: "#cfe8d6",
+    water: "#9fd0ff",
+    label: "#4e6278",
+    sky: "#d9f0ff",
+    fog: "#f7fbff",
+  },
+  "normal-night": {
+    background: "#08111f",
+    road: "#b9d7ff",
+    roadGlow: "#5f88c7",
+    building: "#3a312c",
+    park: "#0f2e24",
+    water: "#0a2744",
+    label: "#d9e8ff",
+    sky: "#06101c",
+    fog: "#0a1220",
+  },
+  "neon-day": {
+    background: "#f4fbff",
+    road: "#9be7ff",
+    roadGlow: "#4bc8ff",
+    building: "#bca7ff",
+    park: "#a6f5c3",
+    water: "#7edcff",
+    label: "#2f4f76",
+    sky: "#dff7ff",
+    fog: "#eefcff",
+  },
+  "neon-night": {
+    background: "#050b16",
+    road: "#d3f3ff",
+    roadGlow: "#49cfff",
+    building: "#4a3659",
+    park: "#103828",
+    water: "#0b2f4f",
+    label: "#f2fbff",
+    sky: "#050a13",
+    fog: "#09111d",
+  },
+} as const;
+
+const storedChoice = <T extends string>(
+  key: string,
+  values: readonly T[],
+  fallback: T
+): T => {
+  const value = localStorage.getItem(key);
+  return values.find((choice) => choice === value) ?? fallback;
 };
 
 const H3_RESOLUTION = 10;
@@ -50,21 +109,28 @@ function getUlaanbaatarHour(): number {
   return Number(formatter.format(new Date()));
 }
 
-function getAutoPhase(): AutoPhase {
+function getAutoPhase(): Phase {
   const hour = getUlaanbaatarHour();
-
-  if (hour >= 6 && hour < 9) return "dawn";
-  if (hour >= 9 && hour < 17) return "day";
-  if (hour >= 17 && hour < 20) return "dusk";
-  return "night";
+  return hour >= 7 && hour < 19 ? "day" : "night";
 }
 
-function getBaseTheme(phase: AutoPhase): Theme {
-  return phase === "night" || phase === "dusk" ? "night" : "day";
+let visualMode = storedChoice("runub-visual", ["normal", "neon"] as const, "normal");
+let timeMode: TimeMode = storedChoice(
+  "runub-time",
+  ["auto", "day", "night"] as const,
+  "auto"
+);
+
+function getEffectivePhase(): Phase {
+  return timeMode === "auto" ? getAutoPhase() : timeMode;
 }
 
-let autoPhase = getAutoPhase();
-let theme: Theme = getBaseTheme(autoPhase);
+function getThemeKey(): ThemeKey {
+  return `${visualMode}-${getEffectivePhase()}`;
+}
+
+let phase = getEffectivePhase();
+let appliedThemeKey = getThemeKey();
 let show3D = true;
 let showHex = true;
 
@@ -110,6 +176,17 @@ app.innerHTML = `
     <div class="buttons">
       <button id="toggle3d">3D: ON</button>
       <button id="toggleHex">Hex: ON</button>
+      <div class="setting-group" role="group" aria-label="Visual style">
+        <span>Style</span>
+        <button id="visual-normal" type="button">Normal</button>
+        <button id="visual-neon" type="button">Neon</button>
+      </div>
+      <div class="setting-group" role="group" aria-label="Time of day">
+        <span>Time</span>
+        <button id="time-auto" type="button">Auto</button>
+        <button id="time-day" type="button">Day</button>
+        <button id="time-night" type="button">Night</button>
+      </div>
       <button id="home">⌖ Center</button>
     </div>
   </div>
@@ -140,10 +217,10 @@ app.innerHTML = `
 
 const map = new Map({
   container: "map",
-  style: STYLES[theme],
+  style: STYLES[phase],
   center: UB_CENTER,
   zoom: 16,
-  pitch: 52,
+  pitch: 58,
   bearing: -15,
 });
 
@@ -164,6 +241,81 @@ function removeBuildingLayers() {
   for (const id of ids) {
     if (map.getLayer(id)) map.removeLayer(id);
   }
+  if (map.getLayer("building-3d")) {
+    map.setLayoutProperty("building-3d", "visibility", "none");
+  }
+}
+
+function safePaint<K extends keyof AllPaintProperties>(
+  layerId: string,
+  property: K,
+  value: AllPaintProperties[K]
+) {
+  if (map.getLayer(layerId)) {
+    map.setPaintProperty(layerId, property, value);
+  }
+}
+
+function applyBasemapTheme() {
+  const key = getThemeKey();
+  const theme = THEMES[key];
+  const neon = visualMode === "neon";
+  const night = phase === "night";
+
+  for (const layer of map.getStyle().layers ?? []) {
+    const id = layer.id.toLowerCase();
+    if (layer.type === "background" && id === "background") {
+      safePaint(layer.id, "background-color", theme.background);
+    } else if (layer.type === "fill") {
+      if (id.includes("park") || id.includes("landcover_wood") || id.includes("landcover_grass")) {
+        safePaint(layer.id, "fill-color", theme.park);
+      } else if (id.includes("water")) {
+        safePaint(layer.id, "fill-color", theme.water);
+      } else if (id === "building") {
+        safePaint(layer.id, "fill-color", theme.building);
+      }
+    } else if (layer.type === "line") {
+      if (id.startsWith("road_") || id.startsWith("road-")) {
+        const isCasing = id.includes("casing");
+        safePaint(layer.id, "line-color", isCasing ? theme.roadGlow : theme.road);
+        safePaint(layer.id, "line-opacity", isCasing && neon ? 0.9 : isCasing ? 0.45 : 1);
+        if (id.includes("major")) {
+          safePaint(layer.id, "line-blur", neon ? 0.6 : 0.15);
+        }
+      } else if (id.startsWith("waterway_")) {
+        safePaint(layer.id, "line-color", theme.water);
+      }
+    } else if (layer.type === "symbol" && layer.layout?.["text-field"] !== undefined) {
+      safePaint(layer.id, "text-color", theme.label);
+    }
+
+    if (layer.type === "fill-extrusion" && id === "building-3d") {
+      safePaint(layer.id, "fill-extrusion-color", theme.building);
+      safePaint(layer.id, "fill-extrusion-opacity", night ? 0.96 : 0.88);
+    }
+  }
+
+  map.setSky({
+    "sky-color": theme.sky,
+    "horizon-color": theme.fog,
+    "fog-color": theme.fog,
+    "fog-ground-blend": 0.5,
+    "horizon-fog-blend": 0.8,
+  });
+  map.setLight({
+    anchor: "viewport",
+    color: night ? "#8ecbff" : "#ffffff",
+    intensity: neon ? 0.55 : 0.35,
+    position: [1.15, 210, night ? 35 : 50],
+  });
+
+  document.documentElement.dataset.visualMode = visualMode;
+  document.documentElement.dataset.timeMode = timeMode;
+  document.querySelector("#visual-normal")?.classList.toggle("active", visualMode === "normal");
+  document.querySelector("#visual-neon")?.classList.toggle("active", visualMode === "neon");
+  document.querySelector("#time-auto")?.classList.toggle("active", timeMode === "auto");
+  document.querySelector("#time-day")?.classList.toggle("active", timeMode === "day");
+  document.querySelector("#time-night")?.classList.toggle("active", timeMode === "night");
 }
 
 function addGameBuildings() {
@@ -171,49 +323,11 @@ function addGameBuildings() {
   if (!map.getSource("openmaptiles")) return;
 
   removeBuildingLayers();
-
-  const appearances = {
-    dawn: {
-      baseColor: "#DCCFB2",
-      tallColor: "#B89F74",
-      outlineColor: "rgba(120, 102, 78, 0.55)",
-      shadowColor: "rgba(90, 70, 40, 0.18)",
-      lightColor: "#FFD6A5",
-      lightIntensity: 0.7,
-    },
-    day: {
-      baseColor: "#DCCFB2",
-      tallColor: "#B89F74",
-      outlineColor: "rgba(120, 102, 78, 0.55)",
-      shadowColor: "rgba(90, 70, 40, 0.18)",
-      lightColor: "#FFE7C2",
-      lightIntensity: 0.75,
-    },
-    dusk: {
-      baseColor: "#806A67",
-      tallColor: "#AA806E",
-      outlineColor: "rgba(235, 190, 170, 0.4)",
-      shadowColor: "rgba(25, 15, 30, 0.25)",
-      lightColor: "#FFB07A",
-      lightIntensity: 0.62,
-    },
-    night: {
-      baseColor: "#5870A3",
-      tallColor: "#86A0E0",
-      outlineColor: "rgba(210, 225, 255, 0.35)",
-      shadowColor: "rgba(0,0,0,0.22)",
-      lightColor: "#D6E3FF",
-      lightIntensity: 0.68,
-    },
-  } satisfies Record<AutoPhase, {
-    baseColor: string;
-    tallColor: string;
-    outlineColor: string;
-    shadowColor: string;
-    lightColor: string;
-    lightIntensity: number;
-  }>;
-  const appearance = appearances[autoPhase];
+  const theme = THEMES[getThemeKey()];
+  const outlineColor = visualMode === "neon" ? theme.roadGlow : theme.label;
+  const shadowColor = phase === "night"
+    ? "rgba(0, 0, 0, 0.28)"
+    : "rgba(90, 70, 40, 0.18)";
 
   const layers = map.getStyle().layers;
   const firstLabelLayer = layers.find((l) => l.type === "symbol");
@@ -225,10 +339,10 @@ function addGameBuildings() {
       type: "fill",
       source: "openmaptiles",
       "source-layer": "building",
-      minzoom: 14,
+      minzoom: 13,
       paint: {
-        "fill-color": appearance.shadowColor,
-        "fill-opacity": theme === "day" ? 0.35 : 0.5,
+        "fill-color": shadowColor,
+        "fill-opacity": phase === "day" ? 0.35 : 0.5,
         "fill-translate": [3, 3],
       },
     },
@@ -242,27 +356,41 @@ function addGameBuildings() {
       type: "fill-extrusion",
       source: "openmaptiles",
       "source-layer": "building",
-      minzoom: 14,
+      minzoom: 13,
       filter: [
         "<",
         ["coalesce", ["to-number", ["get", "render_height"]], 0],
         20,
       ],
       paint: {
-        "fill-extrusion-color": appearance.baseColor,
+        "fill-extrusion-color": theme.building,
         "fill-extrusion-height": [
           "interpolate",
           ["linear"],
           ["zoom"],
-          14, 0,
-          15.5, ["max", 6, ["coalesce", ["to-number", ["get", "render_height"]], 10]],
+          13, 0,
+          14, ["*", ["coalesce", ["to-number", ["get", "render_height"]], ["to-number", ["get", "height"]], 20], 0.35],
+          15, ["*", ["coalesce", ["to-number", ["get", "render_height"]], ["to-number", ["get", "height"]], 20], 0.7],
+          16, ["coalesce", ["to-number", ["get", "render_height"]], ["to-number", ["get", "height"]], 20],
         ],
         "fill-extrusion-base": [
-          "coalesce",
-          ["to-number", ["get", "render_min_height"]],
-          0,
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          13, 0,
+          14, ["*", ["coalesce", ["to-number", ["get", "render_min_height"]], ["to-number", ["get", "min_height"]], 0], 0.35],
+          15, ["*", ["coalesce", ["to-number", ["get", "render_min_height"]], ["to-number", ["get", "min_height"]], 0], 0.7],
+          16, ["coalesce", ["to-number", ["get", "render_min_height"]], ["to-number", ["get", "min_height"]], 0],
         ],
-        "fill-extrusion-opacity": 0.97,
+        "fill-extrusion-opacity": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          13, 0.75,
+          14, 0.82,
+          15, 0.88,
+          16, 0.92,
+        ],
         "fill-extrusion-vertical-gradient": true,
       },
     },
@@ -276,27 +404,41 @@ function addGameBuildings() {
       type: "fill-extrusion",
       source: "openmaptiles",
       "source-layer": "building",
-      minzoom: 14,
+      minzoom: 13,
       filter: [
         ">=",
         ["coalesce", ["to-number", ["get", "render_height"]], 0],
         20,
       ],
       paint: {
-        "fill-extrusion-color": appearance.tallColor,
+        "fill-extrusion-color": visualMode === "neon" ? theme.roadGlow : theme.building,
         "fill-extrusion-height": [
           "interpolate",
           ["linear"],
           ["zoom"],
-          14, 0,
-          15.5, ["max", 18, ["coalesce", ["to-number", ["get", "render_height"]], 28]],
+          13, 0,
+          14, ["*", ["coalesce", ["to-number", ["get", "render_height"]], ["to-number", ["get", "height"]], 28], 0.35],
+          15, ["*", ["coalesce", ["to-number", ["get", "render_height"]], ["to-number", ["get", "height"]], 28], 0.7],
+          16, ["coalesce", ["to-number", ["get", "render_height"]], ["to-number", ["get", "height"]], 28],
         ],
         "fill-extrusion-base": [
-          "coalesce",
-          ["to-number", ["get", "render_min_height"]],
-          0,
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          13, 0,
+          14, ["*", ["coalesce", ["to-number", ["get", "render_min_height"]], ["to-number", ["get", "min_height"]], 0], 0.35],
+          15, ["*", ["coalesce", ["to-number", ["get", "render_min_height"]], ["to-number", ["get", "min_height"]], 0], 0.7],
+          16, ["coalesce", ["to-number", ["get", "render_min_height"]], ["to-number", ["get", "min_height"]], 0],
         ],
-        "fill-extrusion-opacity": 0.98,
+        "fill-extrusion-opacity": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          13, 0.75,
+          14, 0.82,
+          15, 0.88,
+          16, 0.92,
+        ],
         "fill-extrusion-vertical-gradient": true,
       },
     },
@@ -310,9 +452,9 @@ function addGameBuildings() {
       type: "line",
       source: "openmaptiles",
       "source-layer": "building",
-      minzoom: 15,
+      minzoom: 13,
       paint: {
-        "line-color": appearance.outlineColor,
+        "line-color": outlineColor,
         "line-width": [
           "interpolate",
           ["linear"],
@@ -320,18 +462,12 @@ function addGameBuildings() {
           15, 0.5,
           17, 1.2
         ],
-        "line-opacity": 0.85,
+        "line-opacity": visualMode === "neon" ? 0.9 : 0.55,
       },
     },
     firstLabelLayer?.id
   );
 
-  map.setLight({
-  anchor: "viewport",
-  color: appearance.lightColor,
-  intensity: appearance.lightIntensity,
-  position: [1.4, 210, 40],
-});
 }
 
 // ---------------------------------------------------
@@ -411,7 +547,7 @@ function addHexagons() {
           ["get", "owner"],
           "owned", "#11BDFC",
           "enemy", "#F5A35A",
-          theme === "day" ? "#8495A3" : "#5A789A",
+          phase === "day" ? "#8495A3" : "#5A789A",
         ],
         "line-width": [
           "match",
@@ -537,10 +673,14 @@ map.on("mouseleave", "runub-hex-fill", () => {
 
 map.on("style.load", () => {
   cleanMapLayers();
+  if (map.getLayer("building-3d")) {
+    map.setLayoutProperty("building-3d", "visibility", "none");
+  }
   if (show3D) addGameBuildings();
   if (showHex) addHexagons();
   updateTerritories();
-  applyRunUBTrees(map, autoPhase);
+  applyBasemapTheme();
+  applyRunUBTrees(map, phase);
 });
 
 map.on("error", (event) => {
@@ -614,32 +754,57 @@ document.querySelector("#toggleHex")?.addEventListener("click", () => {
 
 document.querySelector("#home")?.addEventListener("click", () => {
   map.flyTo({
-  center: UB_CENTER,
-  zoom: 16.4,
-  pitch: 58,
-  bearing: -22,
-  essential: true,
+    center: UB_CENTER,
+    zoom: 16.4,
+    pitch: 58,
+    bearing: -22,
+    essential: true,
+  });
 });
+
+document.querySelector("#visual-normal")?.addEventListener("click", () => {
+  visualMode = "normal";
+  localStorage.setItem("runub-visual", visualMode);
+  applyTheme();
 });
 
-function updateAutomaticEnvironment() {
-  const nextPhase = getAutoPhase();
+document.querySelector("#visual-neon")?.addEventListener("click", () => {
+  visualMode = "neon";
+  localStorage.setItem("runub-visual", visualMode);
+  applyTheme();
+});
 
-  if (nextPhase === autoPhase) return;
+for (const mode of ["auto", "day", "night"] as const) {
+  document.querySelector(`#time-${mode}`)?.addEventListener("click", () => {
+    timeMode = mode;
+    localStorage.setItem("runub-time", timeMode);
+    applyTheme();
+  });
+}
 
-  autoPhase = nextPhase;
-  const nextTheme = getBaseTheme(nextPhase);
+function applyTheme() {
+  const nextPhase = getEffectivePhase();
+  const nextThemeKey = getThemeKey();
+  const phaseChanged = nextPhase !== phase;
+  const themeChanged = nextThemeKey !== appliedThemeKey;
 
-  if (nextTheme !== theme) {
-    theme = nextTheme;
-    map.setStyle(STYLES[theme]);
+  if (!phaseChanged && !themeChanged) return;
+
+  phase = nextPhase;
+  appliedThemeKey = nextThemeKey;
+
+  if (phaseChanged) {
+    map.setStyle(STYLES[phase]);
     return;
   }
 
-  if (map.getLayer("runub-trees")) setTheme(map, autoPhase);
-  if (show3D) {
-    addGameBuildings();
-  }
+  applyBasemapTheme();
+  if (show3D) addGameBuildings();
+  if (map.getLayer("runub-trees")) setTheme(map, phase);
+}
+
+function updateAutomaticEnvironment() {
+  if (timeMode === "auto") applyTheme();
 }
 
 window.setInterval(updateAutomaticEnvironment, 60_000);
