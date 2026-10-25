@@ -1,5 +1,9 @@
 import { setTheme } from "maplibre-landmarks";
-import type { AllPaintProperties } from "maplibre-gl";
+import type {
+  AllPaintProperties,
+  ExpressionSpecification,
+  FilterSpecification,
+} from "maplibre-gl";
 import {
   Map,
   Marker,
@@ -12,6 +16,7 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./style.css";
 import { applyRunUBTrees } from "./runub-trees";
+import { BuildingArchitectureLayer } from "./buildings/building-architecture";
 
 import {
   latLngToCell,
@@ -133,6 +138,7 @@ let phase = getEffectivePhase();
 let appliedThemeKey = getThemeKey();
 let show3D = true;
 let showHex = true;
+let architectureLayer: BuildingArchitectureLayer | undefined;
 
 const centerCell = latLngToCell(
   UB_CENTER[1],
@@ -222,6 +228,7 @@ const map = new Map({
   zoom: 16,
   pitch: 58,
   bearing: -15,
+  canvasContextAttributes: { antialias: true },
 });
 
 map.addControl(new NavigationControl(), "bottom-right");
@@ -254,6 +261,59 @@ function safePaint<K extends keyof AllPaintProperties>(
   if (map.getLayer(layerId)) {
     map.setPaintProperty(layerId, property, value);
   }
+}
+
+function buildingHeightExpression(): ExpressionSpecification {
+  return [
+    "coalesce",
+    ["feature-state", "runubHeight"],
+    ["to-number", ["get", "render_height"]],
+    ["to-number", ["get", "height"]],
+    ["*", ["to-number", ["get", "building:levels"]], 3.1],
+    8,
+  ];
+}
+
+function buildingHeightFilterExpression(): ExpressionSpecification {
+  return [
+    "coalesce",
+    ["to-number", ["get", "render_height"]],
+    ["to-number", ["get", "height"]],
+    ["*", ["to-number", ["get", "building:levels"]], 3.1],
+    8,
+  ];
+}
+
+function buildingColorExpression(key: ThemeKey): ExpressionSpecification {
+  const palettes: Record<ThemeKey, readonly [string, string, string, string, string]> = {
+    "normal-day": ["#e7dac4", "#cadbd9", "#d6c7e4", "#e7cfa6", "#c8d4cc"],
+    "normal-night": ["#536274", "#455c69", "#514762", "#74604a", "#45504d"],
+    "neon-day": ["#e4d9ff", "#b6ddea", "#c6b1ff", "#d4b1e2", "#a9d6cf"],
+    "neon-night": ["#52628f", "#426087", "#664d85", "#865896", "#355e62"],
+  };
+  const [home, apartment, commercial, civic, industrial] = palettes[key];
+
+  return [
+    "match",
+    ["coalesce", ["get", "building"], ["get", "class"]],
+    "house", home,
+    "detached", home,
+    "apartments", apartment,
+    "residential", apartment,
+    "housing", apartment,
+    "office", commercial,
+    "commercial", commercial,
+    "retail", commercial,
+    "service", commercial,
+    "civic", civic,
+    "public", civic,
+    "education", civic,
+    "religious", civic,
+    "government", civic,
+    "industrial", industrial,
+    "warehouse", industrial,
+    THEMES[key].building,
+  ];
 }
 
 function applyBasemapTheme() {
@@ -289,9 +349,9 @@ function applyBasemapTheme() {
       safePaint(layer.id, "text-color", theme.label);
     }
 
-    if (layer.type === "fill-extrusion" && id === "building-3d") {
-      safePaint(layer.id, "fill-extrusion-color", theme.building);
-      safePaint(layer.id, "fill-extrusion-opacity", night ? 0.96 : 0.88);
+    if (layer.type === "fill-extrusion" && id.startsWith("runub-building-")) {
+      safePaint(layer.id, "fill-extrusion-color", buildingColorExpression(key));
+      safePaint(layer.id, "fill-extrusion-opacity", night ? 0.96 : 0.9);
     }
   }
 
@@ -308,6 +368,7 @@ function applyBasemapTheme() {
     intensity: neon ? 0.55 : 0.35,
     position: [1.15, 210, night ? 35 : 50],
   });
+  architectureLayer?.setPalette({ visualMode, phase });
 
   document.documentElement.dataset.visualMode = visualMode;
   document.documentElement.dataset.timeMode = timeMode;
@@ -322,6 +383,7 @@ function addGameBuildings() {
   if (!show3D) return;
   if (!map.getSource("openmaptiles")) return;
 
+  removeArchitectureLayer();
   removeBuildingLayers();
   const theme = THEMES[getThemeKey()];
   const outlineColor = visualMode === "neon" ? theme.roadGlow : theme.label;
@@ -357,22 +419,25 @@ function addGameBuildings() {
       source: "openmaptiles",
       "source-layer": "building",
       minzoom: 13,
+      layout: {
+        "fill-extrusion-rounded-corner-distance": 1.1,
+      },
       filter: [
         "<",
-        ["coalesce", ["to-number", ["get", "render_height"]], 0],
+        buildingHeightFilterExpression(),
         20,
-      ],
+      ] as FilterSpecification,
       paint: {
-        "fill-extrusion-color": theme.building,
+        "fill-extrusion-color": buildingColorExpression(getThemeKey()),
         "fill-extrusion-height": [
           "interpolate",
           ["linear"],
           ["zoom"],
           13, 0,
-          14, ["*", ["coalesce", ["to-number", ["get", "render_height"]], ["to-number", ["get", "height"]], 20], 0.35],
-          15, ["*", ["coalesce", ["to-number", ["get", "render_height"]], ["to-number", ["get", "height"]], 20], 0.7],
-          16, ["coalesce", ["to-number", ["get", "render_height"]], ["to-number", ["get", "height"]], 20],
-        ],
+          14, ["*", buildingHeightExpression(), 0.35],
+          15, ["*", buildingHeightExpression(), 0.7],
+          16, buildingHeightExpression(),
+        ] as ExpressionSpecification,
         "fill-extrusion-base": [
           "interpolate",
           ["linear"],
@@ -381,7 +446,7 @@ function addGameBuildings() {
           14, ["*", ["coalesce", ["to-number", ["get", "render_min_height"]], ["to-number", ["get", "min_height"]], 0], 0.35],
           15, ["*", ["coalesce", ["to-number", ["get", "render_min_height"]], ["to-number", ["get", "min_height"]], 0], 0.7],
           16, ["coalesce", ["to-number", ["get", "render_min_height"]], ["to-number", ["get", "min_height"]], 0],
-        ],
+        ] as ExpressionSpecification,
         "fill-extrusion-opacity": [
           "interpolate",
           ["linear"],
@@ -390,7 +455,7 @@ function addGameBuildings() {
           14, 0.82,
           15, 0.88,
           16, 0.92,
-        ],
+        ] as ExpressionSpecification,
         "fill-extrusion-vertical-gradient": true,
       },
     },
@@ -405,22 +470,25 @@ function addGameBuildings() {
       source: "openmaptiles",
       "source-layer": "building",
       minzoom: 13,
+      layout: {
+        "fill-extrusion-rounded-corner-distance": 1.2,
+      },
       filter: [
         ">=",
-        ["coalesce", ["to-number", ["get", "render_height"]], 0],
+        buildingHeightFilterExpression(),
         20,
-      ],
+      ] as FilterSpecification,
       paint: {
-        "fill-extrusion-color": visualMode === "neon" ? theme.roadGlow : theme.building,
+        "fill-extrusion-color": buildingColorExpression(getThemeKey()),
         "fill-extrusion-height": [
           "interpolate",
           ["linear"],
           ["zoom"],
           13, 0,
-          14, ["*", ["coalesce", ["to-number", ["get", "render_height"]], ["to-number", ["get", "height"]], 28], 0.35],
-          15, ["*", ["coalesce", ["to-number", ["get", "render_height"]], ["to-number", ["get", "height"]], 28], 0.7],
-          16, ["coalesce", ["to-number", ["get", "render_height"]], ["to-number", ["get", "height"]], 28],
-        ],
+          14, ["*", buildingHeightExpression(), 0.35],
+          15, ["*", buildingHeightExpression(), 0.7],
+          16, buildingHeightExpression(),
+        ] as ExpressionSpecification,
         "fill-extrusion-base": [
           "interpolate",
           ["linear"],
@@ -429,7 +497,7 @@ function addGameBuildings() {
           14, ["*", ["coalesce", ["to-number", ["get", "render_min_height"]], ["to-number", ["get", "min_height"]], 0], 0.35],
           15, ["*", ["coalesce", ["to-number", ["get", "render_min_height"]], ["to-number", ["get", "min_height"]], 0], 0.7],
           16, ["coalesce", ["to-number", ["get", "render_min_height"]], ["to-number", ["get", "min_height"]], 0],
-        ],
+        ] as ExpressionSpecification,
         "fill-extrusion-opacity": [
           "interpolate",
           ["linear"],
@@ -438,7 +506,7 @@ function addGameBuildings() {
           14, 0.82,
           15, 0.88,
           16, 0.92,
-        ],
+        ] as ExpressionSpecification,
         "fill-extrusion-vertical-gradient": true,
       },
     },
@@ -468,6 +536,27 @@ function addGameBuildings() {
     firstLabelLayer?.id
   );
 
+  addArchitectureLayer();
+}
+
+function addArchitectureLayer() {
+  if (!show3D || map.getLayer("runub-architecture")) return;
+
+  const layer = new BuildingArchitectureLayer({ visualMode, phase });
+  const firstLabel = map
+    .getStyle()
+    .layers
+    .find((styleLayer) => styleLayer.type === "symbol" && styleLayer.layout?.["text-field"])
+    ?.id;
+  map.addLayer(layer, firstLabel);
+  architectureLayer = layer;
+}
+
+function removeArchitectureLayer() {
+  if (map.getLayer("runub-architecture")) {
+    map.removeLayer("runub-architecture");
+  }
+  architectureLayer = undefined;
 }
 
 // ---------------------------------------------------
@@ -724,9 +813,13 @@ document.querySelector("#toggle3d")?.addEventListener("click", () => {
 
   if (!show3D) {
     removeBuildingLayers();
+    removeArchitectureLayer();
   }
 
-  if (show3D) addGameBuildings();
+  if (show3D) {
+    addGameBuildings();
+    applyBasemapTheme();
+  }
 });
 
 document.querySelector("#toggleHex")?.addEventListener("click", () => {
