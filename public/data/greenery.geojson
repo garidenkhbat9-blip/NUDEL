@@ -1,0 +1,47 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "kind": "park" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [106.9148, 47.9167],
+          [106.9208, 47.9167],
+          [106.9208, 47.9198],
+          [106.9148, 47.9198],
+          [106.9148, 47.9167]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "kind": "park" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [106.9250, 47.9135],
+          [106.9440, 47.9135],
+          [106.9440, 47.9275],
+          [106.9250, 47.9275],
+          [106.9250, 47.9135]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "kind": "park" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [106.8800, 47.9000],
+          [106.9100, 47.9000],
+          [106.9100, 47.9200],
+          [106.8800, 47.9200],
+          [106.8800, 47.9000]
+        ]]
+      }
+    }
+  ]
+}

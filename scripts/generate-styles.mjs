@@ -26,15 +26,15 @@ const palettes = {
   },
 
   night: {
-    background: "#0B1628",
-    water: "#153E59",
-    park: "#203D42",
-    residential: "#17253B",
-    building: "#26354F",
-    road: "#536781",
-    roadBorder: "#24364B",
-    text: "#C6D1E0"
-  }
+  background: "#132033",
+  water: "#16354D",
+  park: "#1F3B43",
+  residential: "#1A2638",
+  building: "#263A57",
+  road: "#8FA4C8",
+  roadBorder: "#425C80",
+  text: "#DCE7F8"
+}
 };
 
 function absoluteUrl(value) {

@@ -99,3 +99,123 @@ button.active {
     justify-content: center;
   }
 }
+
+
+/* RUNUB GAME HUD */
+
+.brand strong span {
+  color: #56c9f0;
+}
+
+.brand small {
+  display: block;
+  margin-top: 5px;
+  color: #aabdd1;
+  font-size: 10px;
+  letter-spacing: 2px;
+}
+
+.game-panel {
+  position: absolute;
+  left: 20px;
+  bottom: 25px;
+  z-index: 10;
+  width: 240px;
+  padding: 18px;
+  color: white;
+  background: rgba(11, 25, 46, 0.93);
+  border: 1px solid #344d69;
+  border-radius: 16px;
+  box-shadow: 0 10px 35px rgba(0, 0, 0, 0.15);
+}
+
+.game-panel-title {
+  font-size: 11px;
+  letter-spacing: 2px;
+  color: #8aaaca;
+  font-weight: 700;
+}
+
+.stats {
+  display: flex;
+  gap: 32px;
+  margin-top: 15px;
+}
+
+.stats div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.stats strong {
+  font-size: 28px;
+  color: #61d4f4;
+}
+
+.stats small,
+.game-panel p {
+  font-size: 11px;
+  color: #aabbd0;
+}
+
+.game-panel p {
+  margin-bottom: 0;
+  line-height: 1.6;
+}
+
+/* PIXEL RUNNER */
+
+.pixel-runner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: pointer;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.3));
+}
+
+.pixel-runner svg {
+  image-rendering: pixelated;
+  animation: runner-bounce 0.5s ease-in-out infinite alternate;
+}
+
+.runner-label {
+  background: #102b49;
+  color: #ffffff;
+  padding: 4px 10px;
+  border: 2px solid #56d5ff;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 900;
+  box-shadow: 0 2px 12px #46bdec70;
+  margin-bottom: 3px;
+}
+
+@keyframes runner-bounce {
+  from { transform: translateY(0); }
+  to   { transform: translateY(-5px); }
+}
+
+@media (max-width: 700px) {
+  .toolbar {
+    top: 12px;
+    left: 12px;
+    right: 12px;
+  }
+
+  .buttons {
+    flex-wrap: wrap;
+  }
+
+  .game-panel {
+    left: 12px;
+    bottom: 65px;
+    width: 180px;
+    padding: 12px;
+  }
+
+  .stats strong {
+    font-size: 22px;
+  }
+}

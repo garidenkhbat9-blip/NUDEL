@@ -6,15 +6,21 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "trees:build": "node scripts/build-runub-trees.mjs"
   },
   "devDependencies": {
+    "@turf/turf": "^7.4.0",
     "@types/geojson": "^7946.0.16",
+    "osmtogeojson": "^3.0.0-beta.5",
+    "rbush": "^4.0.1",
     "typescript": "~6.0.3",
     "vite": "^8.3.4"
   },
   "dependencies": {
     "h3-js": "^4.5.0",
-    "maplibre-gl": "^6.15.0"
+    "maplibre-gl": "^6.15.0",
+    "maplibre-landmarks": "^0.6.0",
+    "three": "^0.186.1"
   }
 }
