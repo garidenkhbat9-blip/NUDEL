@@ -221,6 +221,7 @@ app.innerHTML = `
 // 3. MAP INITIALIZATION
 // ---------------------------------------------------
 
+const mapInitializationStarted = performance.now();
 const map = new Map({
   container: "map",
   style: STYLES[phase],
@@ -229,6 +230,22 @@ const map = new Map({
   pitch: 58,
   bearing: -15,
   canvasContextAttributes: { antialias: true },
+});
+
+let firstBuildingTileRecorded = false;
+map.on("sourcedata", (event) => {
+  if (
+    import.meta.env.DEV
+    && !firstBuildingTileRecorded
+    && event.sourceId === "openmaptiles"
+    && event.sourceDataType === "content"
+  ) {
+    firstBuildingTileRecorded = true;
+    console.info(
+      "[RunUB first building tile]",
+      `${Math.round(performance.now() - mapInitializationStarted)}ms`
+    );
+  }
 });
 
 map.addControl(new NavigationControl(), "bottom-right");
@@ -284,6 +301,10 @@ function buildingHeightFilterExpression(): ExpressionSpecification {
   ];
 }
 
+function buildingOpacityExpression(): ExpressionSpecification {
+  return ["literal", 0.9];
+}
+
 function buildingColorExpression(key: ThemeKey): ExpressionSpecification {
   const palettes: Record<ThemeKey, readonly [string, string, string, string, string]> = {
     "normal-day": ["#e7dac4", "#cadbd9", "#d6c7e4", "#e7cfa6", "#c8d4cc"],
@@ -327,7 +348,10 @@ function applyBasemapTheme() {
     if (layer.type === "background" && id === "background") {
       safePaint(layer.id, "background-color", theme.background);
     } else if (layer.type === "fill") {
-      if (id.includes("park") || id.includes("landcover_wood") || id.includes("landcover_grass")) {
+      if (id === "runub-building-shadow") {
+        safePaint(layer.id, "fill-color", night ? "rgba(0, 0, 0, 0.28)" : "rgba(90, 70, 40, 0.18)");
+        safePaint(layer.id, "fill-opacity", night ? 0.5 : 0.35);
+      } else if (id.includes("park") || id.includes("landcover_wood") || id.includes("landcover_grass")) {
         safePaint(layer.id, "fill-color", theme.park);
       } else if (id.includes("water")) {
         safePaint(layer.id, "fill-color", theme.water);
@@ -335,7 +359,10 @@ function applyBasemapTheme() {
         safePaint(layer.id, "fill-color", theme.building);
       }
     } else if (layer.type === "line") {
-      if (id.startsWith("road_") || id.startsWith("road-")) {
+      if (id === "runub-building-outline") {
+        safePaint(layer.id, "line-color", neon ? theme.roadGlow : theme.label);
+        safePaint(layer.id, "line-opacity", neon ? 0.9 : 0.55);
+      } else if (id.startsWith("road_") || id.startsWith("road-")) {
         const isCasing = id.includes("casing");
         safePaint(layer.id, "line-color", isCasing ? theme.roadGlow : theme.road);
         safePaint(layer.id, "line-opacity", isCasing && neon ? 0.9 : isCasing ? 0.45 : 1);
@@ -351,7 +378,7 @@ function applyBasemapTheme() {
 
     if (layer.type === "fill-extrusion" && id.startsWith("runub-building-")) {
       safePaint(layer.id, "fill-extrusion-color", buildingColorExpression(key));
-      safePaint(layer.id, "fill-extrusion-opacity", night ? 0.96 : 0.9);
+      safePaint(layer.id, "fill-extrusion-opacity", buildingOpacityExpression());
     }
   }
 
@@ -370,6 +397,10 @@ function applyBasemapTheme() {
   });
   architectureLayer?.setPalette({ visualMode, phase });
 
+  updateThemeControls();
+}
+
+function updateThemeControls() {
   document.documentElement.dataset.visualMode = visualMode;
   document.documentElement.dataset.timeMode = timeMode;
   document.querySelector("#visual-normal")?.classList.toggle("active", visualMode === "normal");
@@ -433,9 +464,9 @@ function addGameBuildings() {
           "interpolate",
           ["linear"],
           ["zoom"],
-          13, 0,
-          14, ["*", buildingHeightExpression(), 0.35],
-          15, ["*", buildingHeightExpression(), 0.7],
+          13, ["*", buildingHeightExpression(), 0.35],
+          14, ["*", buildingHeightExpression(), 0.55],
+          15, ["*", buildingHeightExpression(), 0.78],
           16, buildingHeightExpression(),
         ] as ExpressionSpecification,
         "fill-extrusion-base": [
@@ -447,15 +478,7 @@ function addGameBuildings() {
           15, ["*", ["coalesce", ["to-number", ["get", "render_min_height"]], ["to-number", ["get", "min_height"]], 0], 0.7],
           16, ["coalesce", ["to-number", ["get", "render_min_height"]], ["to-number", ["get", "min_height"]], 0],
         ] as ExpressionSpecification,
-        "fill-extrusion-opacity": [
-          "interpolate",
-          ["linear"],
-          ["zoom"],
-          13, 0.75,
-          14, 0.82,
-          15, 0.88,
-          16, 0.92,
-        ] as ExpressionSpecification,
+        "fill-extrusion-opacity": buildingOpacityExpression(),
         "fill-extrusion-vertical-gradient": true,
       },
     },
@@ -484,9 +507,9 @@ function addGameBuildings() {
           "interpolate",
           ["linear"],
           ["zoom"],
-          13, 0,
-          14, ["*", buildingHeightExpression(), 0.35],
-          15, ["*", buildingHeightExpression(), 0.7],
+          13, ["*", buildingHeightExpression(), 0.35],
+          14, ["*", buildingHeightExpression(), 0.55],
+          15, ["*", buildingHeightExpression(), 0.78],
           16, buildingHeightExpression(),
         ] as ExpressionSpecification,
         "fill-extrusion-base": [
@@ -498,15 +521,7 @@ function addGameBuildings() {
           15, ["*", ["coalesce", ["to-number", ["get", "render_min_height"]], ["to-number", ["get", "min_height"]], 0], 0.7],
           16, ["coalesce", ["to-number", ["get", "render_min_height"]], ["to-number", ["get", "min_height"]], 0],
         ] as ExpressionSpecification,
-        "fill-extrusion-opacity": [
-          "interpolate",
-          ["linear"],
-          ["zoom"],
-          13, 0.75,
-          14, 0.82,
-          15, 0.88,
-          16, 0.92,
-        ] as ExpressionSpecification,
+        "fill-extrusion-opacity": buildingOpacityExpression(),
         "fill-extrusion-vertical-gradient": true,
       },
     },
@@ -557,6 +572,19 @@ function removeArchitectureLayer() {
     map.removeLayer("runub-architecture");
   }
   architectureLayer = undefined;
+}
+
+function setBuildingVisibility(visible: boolean) {
+  const visibility = visible ? "visible" : "none";
+  for (const id of [
+    "runub-building-shadow",
+    "runub-building-base",
+    "runub-building-tall",
+    "runub-building-outline",
+    "runub-architecture",
+  ]) {
+    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", visibility);
+  }
 }
 
 // ---------------------------------------------------
@@ -811,14 +839,12 @@ document.querySelector("#toggle3d")?.addEventListener("click", () => {
     button.textContent = show3D ? "3D: ON" : "3D: OFF";
   }
 
-  if (!show3D) {
-    removeBuildingLayers();
-    removeArchitectureLayer();
-  }
-
   if (show3D) {
-    addGameBuildings();
+    if (!map.getLayer("runub-building-base")) addGameBuildings();
+    setBuildingVisibility(true);
     applyBasemapTheme();
+  } else {
+    setBuildingVisibility(false);
   }
 });
 
@@ -881,7 +907,10 @@ function applyTheme() {
   const phaseChanged = nextPhase !== phase;
   const themeChanged = nextThemeKey !== appliedThemeKey;
 
-  if (!phaseChanged && !themeChanged) return;
+  if (!phaseChanged && !themeChanged) {
+    updateThemeControls();
+    return;
+  }
 
   phase = nextPhase;
   appliedThemeKey = nextThemeKey;
@@ -892,7 +921,6 @@ function applyTheme() {
   }
 
   applyBasemapTheme();
-  if (show3D) addGameBuildings();
   if (map.getLayer("runub-trees")) setTheme(map, phase);
 }
 
