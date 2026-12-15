@@ -8,10 +8,22 @@ export const palette = {
   violetInk: '#66528D', greenInk: '#365F50', coralInk: '#92533E',
 } as const;
 
+/**
+ * Space Grotesk has no Mongolian Ө/Ү: use it for numbers only (`number`).
+ * Every word is set in Golos Text (`text*`).
+ */
 export const type = {
   regular: 'SpaceGrotesk_400Regular', medium: 'SpaceGrotesk_500Medium',
-  bold: 'SpaceGrotesk_700Bold',
+  bold: 'SpaceGrotesk_700Bold', number: 'SpaceGrotesk_700Bold',
+  textRegular: 'GolosText_400Regular', textMedium: 'GolosText_500Medium',
+  textSemibold: 'GolosText_600SemiBold', textBold: 'GolosText_700Bold',
 } as const;
+
+/** A palette colour at the given opacity, e.g. alpha(palette.midnight, 0.88). */
+export function alpha(hex: string, opacity: number): string {
+  const value = parseInt(hex.slice(1), 16);
+  return `rgba(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}, ${opacity})`;
+}
 
 export const space = { xs: 4, sm: 8, md: 16, lg: 24, xl: 32, xxl: 48 } as const;
 export const radii = { sm: 12, md: 20, lg: 28, pill: 999 } as const;

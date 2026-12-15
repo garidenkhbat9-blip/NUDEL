@@ -1,25 +1,26 @@
 import { usePathname } from 'expo-router';
 import { Tabs, TabList, TabSlot, TabTrigger } from 'expo-router/ui';
 import { StatusBar } from 'expo-status-bar';
-import { PremiumBottomBar } from './premium-bottom-bar';
+import { NudelTabBar } from './nudel-tab-bar';
+import { useTabBarHidden } from './tab-bar-visibility';
 import { palette } from '@/theme/tokens';
-import { useGameTheme } from '@/theme/game';
 
 export default function RunubTabs() {
   const pathname = usePathname();
-  const theme = useGameTheme();
-  const dark = pathname === '/' || pathname === '/run';
-  const surface = pathname === '/runner' ? theme.background : dark ? palette.midnight : palette.pearl;
+  const barHidden = useTabBarHidden();
+  const dark = pathname === '/run';
+  const surface = dark ? palette.midnight : palette.pearl;
   return <Tabs style={{ flex: 1, backgroundColor: surface }}>
     <StatusBar style={dark ? 'light' : 'dark'} />
     <TabSlot detachInactiveScreens style={{ flex: 1, minHeight: 0, overflow: 'hidden' }} />
     <TabList style={{ display: 'none' }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <TabTrigger name="world" href="/" />
-      <TabTrigger name="run" href="/run" />
-      <TabTrigger name="social" href="/social" />
+      <TabTrigger name="home" href="/" />
       <TabTrigger name="runner" href="/runner" />
+      <TabTrigger name="run" href="/run" />
+      <TabTrigger name="leaderboard" href="/leaderboard" />
       <TabTrigger name="profile" href="/profile" />
+      <TabTrigger name="social" href="/social" />
     </TabList>
-    <PremiumBottomBar surfaceColor={surface} />
+    {!barHidden && <NudelTabBar darkSurface={dark} />}
   </Tabs>;
 }

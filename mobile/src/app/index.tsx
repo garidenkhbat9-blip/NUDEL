@@ -1,21 +1,36 @@
-import { StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import WorldMap from '@/components/world/world-map';
-import { WorldStartBar } from '@/components/world/world-start-bar';
+import { GoalCard, HomeHeader, LastRunRow, StatPair, TerritoryCard, WeekCard } from '@/components/home/home-cards';
+import { useHomeStats } from '@/stats/use-home-stats';
 import { palette } from '@/theme/tokens';
-import { useScreenActive } from '@/hooks/use-screen-active';
 
-export default function WorldScreen() {
+/** The bottom bar's Start hexagon rises this far over the screen. */
+const BAR_RISE = 30;
+
+export default function HomeScreen() {
   const insets = useSafeAreaInsets();
-  const active = useScreenActive();
+  const { stats, route } = useHomeStats();
 
-  return <View style={[styles.screen, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}>
-    <View style={styles.map} testID="world-map-viewport">{active && <WorldMap />}</View>
-    <WorldStartBar />
-  </View>;
+  return <ScrollView
+    style={styles.screen}
+    contentContainerStyle={[styles.content, {
+      paddingTop: insets.top + 24,
+      paddingBottom: 24 + BAR_RISE,
+      paddingLeft: insets.left + 20,
+      paddingRight: insets.right + 20,
+    }]}
+    showsVerticalScrollIndicator={false}
+  >
+    <HomeHeader dateLabel={stats.dateLabel} />
+    <TerritoryCard total={stats.territoryTotal} thisWeek={stats.territoryThisWeek} />
+    <WeekCard week={stats.week} />
+    <StatPair streakDays={stats.streakDays} paceSecondsPerKm={stats.paceSecondsPerKm} />
+    <GoalCard {...stats.goal} />
+    <LastRunRow lastRun={stats.lastRun} route={route} />
+  </ScrollView>;
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: palette.midnight },
-  map: { flex: 1, minHeight: 0, overflow: 'hidden' },
+  screen: { flex: 1, backgroundColor: palette.pearl },
+  content: { gap: 12 },
 });
