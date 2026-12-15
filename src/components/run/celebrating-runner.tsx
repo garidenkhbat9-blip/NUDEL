@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useEquippedRunner } from '@/characters/equipped';
 import type { LoadedRunner } from '@/characters/repository.mjs';
 import { RunnerViewer } from '@/components/runner/runner-viewer';
@@ -11,7 +11,7 @@ const ignoreSwipe = () => undefined;
 const ignoreApplied = () => undefined;
 
 /** The equipped runner's Celebrate animation. Renders nothing until a runner is equipped and loaded. */
-export function CelebratingRunner({ label }: { label: string }) {
+export function CelebratingRunner({ label, style }: { label: string; style?: StyleProp<ViewStyle> }) {
   const { saved, name } = useEquippedRunner();
   const active = useScreenActive();
   const reduced = useReducedMotion();
@@ -32,7 +32,7 @@ export function CelebratingRunner({ label }: { label: string }) {
   }, [saved]);
 
   if (!saved || !runner) return null;
-  return <View accessible accessibilityLabel={name ? `${name}: ${label}` : label} style={styles.frame}>
+  return <View accessible accessibilityLabel={name ? `${name}: ${label}` : label} style={[styles.frame, style]}>
     <RunnerViewer
       runner={runner}
       animation="celebrate"

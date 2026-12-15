@@ -16,6 +16,7 @@ import {
   getRunTerritory,
   TERRITORY_DATABASE_SCHEMA,
 } from '@/territory/territory-storage-core';
+import { readHomeStatsSource, readProfileSource } from '@/stats/stats-storage-core';
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | undefined;
 
@@ -124,4 +125,14 @@ export async function captureStoredRunTerritory(id: string) {
 
 export async function getStoredRunTerritory(id: string) {
   return getRunTerritory(await storage(), id);
+}
+
+/** Everything the Home screen counts. Read-only. */
+export async function getHomeStatsSource(now: number) {
+  return readHomeStatsSource(await storage(), now);
+}
+
+/** Every finished run for the Profile screen. Read-only. */
+export async function getProfileSource() {
+  return readProfileSource(await storage());
 }
