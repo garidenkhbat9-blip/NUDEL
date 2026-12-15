@@ -1,0 +1,16 @@
+{
+  // TEMPLATE ONLY. No resources exist by virtue of this file. Do not target the map project.
+  "name": "nudel-character-publisher-staging",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-09",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": { "DEPLOYMENT_ENVIRONMENT": "staging" },
+  "r2_buckets": [
+    { "binding": "CHARACTER_ASSETS", "bucket_name": "replace-with-approved-character-assets-staging" },
+    { "binding": "CHARACTER_CONTROL", "bucket_name": "replace-with-approved-character-control-staging" }
+  ]
+  // Supply an owner-approved HTTPS route and distinct Worker secrets using secret tooling.
+  // Never add PUBLISHER_TOKEN or APPROVER_TOKEN to vars or browser source.
+}

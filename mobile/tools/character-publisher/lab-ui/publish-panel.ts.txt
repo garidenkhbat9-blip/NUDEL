@@ -1,0 +1,89 @@
+import { options } from './characters';
+import type { AvatarConfig } from './characters';
+import './publish-panel.css';
+
+const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object'
+  ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical((value as Record<string, unknown>)[key])])) : value;
+async function fingerprint(config: AvatarConfig) {
+  const bytes = new TextEncoder().encode(JSON.stringify(canonical(config)) + '\n');
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** Local authoring workflow only. No credentials, network publishing or second renderer. */
+export function mountPublishPanel(getConfig: () => AvatarConfig, canvas: HTMLCanvasElement) {
+  const launch = document.createElement('button'); launch.type = 'button'; launch.className = 'action-btn secondary';
+  launch.id = 'publishCharacterButton'; launch.textContent = 'Publish Character';
+  document.querySelector('.action-right')?.append(launch);
+  const dialog = document.createElement('dialog'); dialog.className = 'publish-dialog'; dialog.setAttribute('aria-labelledby', 'publishHeading');
+  dialog.innerHTML = `<div class="publish-heading"><div><small>CHARACTER LAB / PUBLISH</small><h2 id="publishHeading">Prepare this character</h2></div><button type="button" class="publish-close" aria-label="Close publishing">×</button></div>
+    <div class="publish-preview"><img alt="Current character preview" /><div><strong class="publish-name"></strong><p>Original procedural model<br>Idle · Walk · Run · Celebrate</p></div></div>
+    <label class="publish-id-label">Stable character ID<input class="publish-id" maxlength="64" autocomplete="off" spellcheck="false" /></label>
+    <dl class="publish-metadata"><dt>Model profile</dt><dd>runub-procedural-v1</dd><dt>Asset version</dt><dd class="publish-version">Pending CLI validation</dd><dt>Outfits</dt><dd>All supported original outfit configurations</dd></dl>
+    <p class="publish-status" role="status" aria-live="polite"></p>
+    <div class="publish-actions"><button type="button" class="publish-export">Export publishing draft</button><button type="button" class="publish-load-receipt">Load validation receipt</button><input class="publish-receipt" type="file" accept="application/json,.json" hidden /></div>
+    <p class="publish-note">Cloud publishing is not connected. Export a draft, validate it with the trusted local CLI, then load its receipt here. No upload credentials are stored in this editor.</p>
+    <details><summary>Local CLI handoff</summary><code>node tools/character-publisher/prepare.mjs --draft &lt;draft.json&gt; --map &lt;NUDEL-map&gt; --out &lt;new-release-dir&gt; --release-id &lt;release-id&gt; --base &lt;current-release-dir&gt;</code><p>Use the publishing CLI to preview, approve the exact catalog hash, and promote. This dialog never uploads assets.</p></details>`;
+  document.body.append(dialog);
+  const select = <T extends HTMLElement>(selector: string) => dialog.querySelector<T>(selector)!;
+  const input = select<HTMLInputElement>('.publish-id'), status = select('.publish-status'), version = select('.publish-version');
+  let snapshot: AvatarConfig;
+  let revision = 0;
+  function draft() {
+    const config = { ...snapshot, id: input.value.trim() };
+    if (!/^[a-z][a-z0-9-]{0,63}$/.test(config.id) || config.id === 'custom' || config.id.startsWith('saved-')) throw new Error('Choose a permanent lowercase ID, such as river-runner. Do not use custom or a local save ID.');
+    if (!config.name.trim()) throw new Error('Give this character a name first.');
+    for (const field of Object.keys(options) as (keyof typeof options)[]) if (!(options[field] as readonly string[]).includes(config[field])) throw new Error(`Unsupported ${field}.`);
+    for (const field of ['shirt','pants','shoes','skin','hairColor','accent'] as const) if (!/^#[0-9a-f]{6}$/i.test(config[field])) throw new Error('Invalid character color.');
+    for (const [field, maximum] of [['headScale',1.3],['bodyScale',1.4],['legScale',1.3]] as const) if (!Number.isFinite(config[field]) || config[field] < .8 || config[field] > maximum) throw new Error('Character proportions are out of range.');
+    return config;
+  }
+  function readiness() {
+    revision++;
+    version.textContent = 'Pending CLI validation';
+    try { draft(); status.textContent = 'Draft ready for local validation. Not published.'; status.dataset.state = 'ready'; }
+    catch (error) { status.textContent = (error as Error).message; status.dataset.state = 'error'; }
+  }
+  launch.addEventListener('click', () => {
+    snapshot = { ...getConfig() }; input.value = snapshot.id === 'custom' || snapshot.id.startsWith('saved-') ? '' : snapshot.id;
+    select('.publish-name').textContent = snapshot.name;
+    const image = document.createElement('canvas'); image.width = 196; image.height = 236;
+    const context = image.getContext('2d')!, scale = Math.min(196 / canvas.width, 236 / canvas.height);
+    context.fillStyle = '#eae6fa'; context.fillRect(0, 0, 196, 236);
+    context.drawImage(canvas, (196 - canvas.width * scale) / 2, (236 - canvas.height * scale) / 2, canvas.width * scale, canvas.height * scale);
+    select<HTMLImageElement>('.publish-preview img').src = image.toDataURL('image/png');
+    readiness(); dialog.showModal(); input.focus();
+  });
+  select('.publish-close').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
+  dialog.addEventListener('close', () => { revision++; launch.focus(); });
+  input.addEventListener('input', readiness);
+  select('.publish-export').addEventListener('click', () => {
+    try {
+      const config = draft();
+      const payload = { format: 'nudel-character-draft-v1', engineProfile: 'runub-procedural-v1', character: config };
+      const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
+      const link = document.createElement('a'); link.href = url; link.download = `${config.id}.publish-draft.json`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+      status.textContent = 'Draft exported. Run local validation; no Cloudflare upload occurred.'; status.dataset.state = 'ready';
+    } catch (error) { status.textContent = (error as Error).message; status.dataset.state = 'error'; }
+  });
+  select('.publish-load-receipt').addEventListener('click', () => select<HTMLInputElement>('.publish-receipt').click());
+  select<HTMLInputElement>('.publish-receipt').addEventListener('change', async event => {
+    const file = (event.target as HTMLInputElement).files?.[0]; if (!file) return;
+    const receiptRevision = ++revision;
+    try {
+      if (file.size > 65536) throw new Error('Validation receipt is too large.');
+      const config = draft(), receipt = JSON.parse(await file.text());
+      if (receipt.format !== 'nudel-publish-receipt-v1' || receipt.status !== 'local-validated' || receipt.cloudflarePublished !== false ||
+          receipt.characterId !== config.id || receipt.draftSha256 !== await fingerprint(config) || !/^[a-f0-9]{64}$/.test(receipt.assetVersion) ||
+          receipt.engineProfile !== 'runub-procedural-v1') throw new Error('Receipt does not match this draft. Run the trusted CLI again.');
+      if (receiptRevision !== revision) return;
+      version.textContent = receipt.assetVersion;
+      if (typeof receipt.thumbnail === 'string' && receipt.thumbnail.length < 48000 && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(receipt.thumbnail)) select<HTMLImageElement>('.publish-preview img').src = receipt.thumbnail;
+      status.textContent = 'Local validation passed. Ready for CLI review and approval; not cloud-published.'; status.dataset.state = 'ready';
+    } catch (error) {
+      if (receiptRevision !== revision) return;
+      version.textContent = 'Pending CLI validation'; status.textContent = (error as Error).message; status.dataset.state = 'error';
+    }
+    finally { (event.target as HTMLInputElement).value = ''; }
+  });
+}

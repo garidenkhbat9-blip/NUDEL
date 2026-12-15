@@ -1,0 +1,47 @@
+{
+  "home": {
+    "source": "assets/images/home.png",
+    "outputSize": [
+      512,
+      512
+    ],
+    "processing": "Byte-for-byte copy; no cropping, resizing or recoloring",
+    "sha256": "16551bca057b7008645c6841aea93e55636c403e2238acd026c84b11e22843cd"
+  },
+  "map": {
+    "source": "assets/images/map.png",
+    "outputSize": [
+      512,
+      512
+    ],
+    "processing": "Byte-for-byte copy; no cropping, resizing or recoloring",
+    "sha256": "322717debfd2563b8f8c30336d380c1cf2d7a41e4400772c85582ecc784d63d8"
+  },
+  "run": {
+    "source": "assets/images/run.png",
+    "outputSize": [
+      512,
+      512
+    ],
+    "processing": "Byte-for-byte copy; no cropping, resizing or recoloring",
+    "sha256": "a3e54a0c219fdfc8215f2dc7f96d79f4dc55eb0f6d7ab0ae52c1009a890ec597"
+  },
+  "character": {
+    "source": "assets/images/character.png",
+    "outputSize": [
+      512,
+      512
+    ],
+    "processing": "Byte-for-byte copy; no cropping, resizing or recoloring",
+    "sha256": "0ca319bb6208e5f3784fa0d89ba5b31c22099015bf4d0c038039ce30010d275d"
+  },
+  "social": {
+    "source": "assets/images/social.png",
+    "outputSize": [
+      512,
+      512
+    ],
+    "processing": "Byte-for-byte copy; no cropping, resizing or recoloring",
+    "sha256": "8a19ea24cea363f8e16e337f48a8346a957babfdf94e5d2ab663232383a6f3bb"
+  }
+}

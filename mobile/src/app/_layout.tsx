@@ -1,0 +1,22 @@
+import { useEffect } from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
+import { useFonts, SpaceGrotesk_400Regular, SpaceGrotesk_500Medium, SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk';
+import * as SplashScreen from 'expo-splash-screen';
+import AppTabs from '@/components/app-tabs';
+import { palette } from '@/theme/tokens';
+import '@/location/background-location-task';
+
+SplashScreen.preventAutoHideAsync().catch(() => {});
+
+export default function RootLayout() {
+  const [loaded, error] = useFonts({ SpaceGrotesk_400Regular, SpaceGrotesk_500Medium, SpaceGrotesk_700Bold });
+  useEffect(() => { if (loaded || error) SplashScreen.hideAsync().catch(() => {}); }, [loaded, error]);
+  // Web can render readable fallback text while fonts load, including during SSR.
+  // Native keeps its splash until fonts settle to avoid a layout flash.
+  if (!loaded && !error && Platform.OS !== 'web') return null;
+  return <View style={styles.canvas}><View style={styles.app}><AppTabs /></View></View>;
+}
+const styles = StyleSheet.create({
+  canvas: { flex: 1, backgroundColor: '#DEE7E3' },
+  app: { flex: 1, width: '100%', maxWidth: 620, alignSelf: 'center', overflow: 'hidden', backgroundColor: palette.pearl },
+});
