@@ -1,0 +1,28 @@
+{
+  "name": "nudel-map",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "test": "playwright test",
+    "preview": "vite preview",
+    "test:map": "playwright test",
+    "styles:build": "node scripts/generate-styles.mjs",
+    "trees:build": "python scripts/build-runub-trees.py"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.64.1",
+    "@types/geojson": "^7946.0.16",
+    "@types/three": "^0.186.0",
+    "typescript": "~6.0.3",
+    "vite": "^8.3.4"
+  },
+  "dependencies": {
+    "h3-js": "^4.5.0",
+    "maplibre-gl": "^6.15.0",
+    "maplibre-landmarks": "^0.6.0",
+    "three": "^0.186.1"
+  }
+}
