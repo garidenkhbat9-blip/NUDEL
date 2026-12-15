@@ -1,11 +1,12 @@
 import json
+import hashlib
 import math
 import sys
 from pathlib import Path
 
 import osmium
 from pyproj import Transformer
-from shapely.geometry import Point, box, mapping, shape
+from shapely.geometry import Point, Polygon, box, mapping, shape
 from shapely.ops import transform, unary_union
 from shapely.strtree import STRtree
 
@@ -17,6 +18,48 @@ FOREST_OUTPUT = ROOT / "public" / "data" / "runub-forest.geojson"
 REGION = (106.69, 47.69, 107.21, 48.04)
 GREEN_AREA_MIN_M2 = 150.0
 SCATTER_GRID_M = 1_500.0
+
+# MANUAL TREE OVERRIDES: edit only these two lists to tune a local area.
+# Coordinates are [longitude, latitude] in WGS84, in order around the boundary.
+# Paste the map click logger's coordinate pairs into "coordinates". The last
+# pair may repeat the first; Polygon closes the ring automatically either way.
+# No-tree zones win over low-density zones, including on polygon boundaries.
+NO_TREE_ZONES_WGS84 = [
+    # To clear an area, uncomment this entry and replace the coordinate array
+    # with at least three clicked points around its boundary:
+    # {
+    #     "name": "Clear area",
+    #     "coordinates": [[lng, lat], [lng, lat], [lng, lat]],
+    # },
+]
+LOW_DENSITY_ZONES_WGS84 = [
+    {
+        # Local OSM botanical garden boundary, way/906853508 (area/1813707016).
+        # This is east of downtown, NOT National Garden Park south of downtown.
+        "name": "Mongolian National Botanical Garden",
+        "density_multiplier": 0.35,  # Retain ~35%; 0 removes all, 1 keeps all.
+        # PASTE YOUR GARDEN BOUNDARY HERE: replace the entire coordinates array
+        # below with the latest [tree-zone coordinates] array from the console.
+        "coordinates": [
+            [106.9960254, 47.9090501], [106.9960579, 47.9088403],
+            [106.9970377, 47.9085023], [106.9979809, 47.9084151],
+            [106.9997615, 47.9083552], [106.9997656, 47.9082734],
+            [107.0039856, 47.9084805], [107.0042823, 47.9101946],
+            [107.0022447, 47.9113556], [107.0018148, 47.9115407],
+            [107.0015034, 47.9116997], [107.0010999, 47.9118942],
+            [107.0003070, 47.9122609], [107.0000817, 47.9123346],
+            [106.9997786, 47.9124461], [106.9996311, 47.9124964],
+            [106.9994292, 47.9125691], [106.9989317, 47.9127337],
+            [106.9964788, 47.9126151], [106.9965370, 47.9121919],
+            [106.9967756, 47.9103095], [106.9967531, 47.9102805],
+            [106.9960640, 47.9102491], [106.9960498, 47.9096523],
+            [106.9960254, 47.9090501],
+        ],
+    },
+]
+# These match src/runub-trees.ts. Only override-zone candidates use these
+# spacings; the existing city-wide polygon scatter and renderer stay unchanged.
+ZONE_TREE_AREA_M2 = {"forest": 65.0, "wood": 65.0, "park": 220.0, "green": 500.0}
 
 TO_METERS = Transformer.from_crs("EPSG:4326", "EPSG:32648", always_xy=True)
 TO_LON_LAT = Transformer.from_crs("EPSG:32648", "EPSG:4326", always_xy=True)
@@ -293,6 +336,111 @@ def make_geojson_feature(geometry, properties):
     }
 
 
+def project_override_zones(no_tree_zones=None, low_density_zones=None):
+    """Validate editable WGS84 rings once, then use the project's UTM meters."""
+    no_tree_zones = NO_TREE_ZONES_WGS84 if no_tree_zones is None else no_tree_zones
+    low_density_zones = LOW_DENSITY_ZONES_WGS84 if low_density_zones is None else low_density_zones
+    projected = []
+    for zones, exclude in ((no_tree_zones, True), (low_density_zones, False)):
+        for zone in zones:
+            name = zone.get("name", "unnamed override")
+            coordinates = zone["coordinates"]
+            if any(len(p) != 2 or not (-180 <= p[0] <= 180 and -90 <= p[1] <= 90) for p in coordinates):
+                raise ValueError(f"Invalid [longitude, latitude] pair in {name}")
+            polygon = Polygon(coordinates)
+            if polygon.is_empty or not polygon.is_valid or polygon.area <= 0:
+                raise ValueError(f"Invalid override polygon: {name}")
+            multiplier = 0.0 if exclude else float(zone["density_multiplier"])
+            if not math.isfinite(multiplier) or not 0 <= multiplier <= 1:
+                raise ValueError(f"density_multiplier must be between 0 and 1: {name}")
+            projected.append((transform(TO_METERS.transform, polygon), multiplier))
+    return projected
+
+
+def zone_density(point, zones):
+    # In overlaps use the most restrictive multiplier, never compound reductions.
+    return min((density for polygon, density in zones if polygon.covers(point)), default=1.0)
+
+
+def stable_fraction(key):
+    # Per-candidate randomness: editing a zone never consumes a global RNG stream
+    # or changes unrelated trees. Lower multipliers retain a subset of the same trees.
+    digest = hashlib.blake2b(key.encode("utf-8"), digest_size=8).digest()
+    return int.from_bytes(digest, "big") / 2**64
+
+
+def keep_zone_tree(point, key, zones):
+    return stable_fraction(f"keep:{key}") < zone_density(point, zones)
+
+
+def apply_density_overrides(datasets, zones=None):
+    """Restrict changes to manual zones, after the existing OSM cleanup/scatter split.
+
+    The browser scatters trees from polygons, so merely thinning OSM point nodes
+    would leave most garden trees untouched. Remove ONLY zone interiors from
+    scatter polygons and replace them with locally generated, thinned points.
+    Outside zones the browser keeps its existing kind-based scatter grid.
+    """
+    zones = project_override_zones() if zones is None else zones
+    zones = [(polygon, density) for polygon, density in zones if density < 1]
+    if not zones:
+        return datasets
+    affected_area = unary_union([polygon for polygon, _ in zones])
+    result = {}
+    report = {"polygons_changed": 0, "mapped_trees_removed": 0, "candidates": 0, "zone_trees": 0}
+    for dataset, features in datasets.items():
+        output, added_keys = [], set()
+        mapped_points = [transform(TO_METERS.transform, shape(f["geometry"]))
+                         for f in features if f["geometry"]["type"] == "Point"]
+        mapped_index = STRtree(mapped_points)
+        for feature in features:
+            wgs84 = shape(feature["geometry"])
+            geometry = transform(TO_METERS.transform, wgs84)
+            if not geometry.intersects(affected_area):
+                output.append(feature)  # Preserve untouched features verbatim.
+                continue
+            if geometry.geom_type == "Point":
+                key = feature["properties"].get("osm_id", wgs84.wkt)
+                if keep_zone_tree(geometry, str(key), zones):
+                    output.append(feature)
+                else:
+                    report["mapped_trees_removed"] += 1
+                continue
+            report["polygons_changed"] += 1
+            outside = geometry.difference(affected_area)
+            if not outside.is_empty:
+                output.append(make_geojson_feature(outside, feature["properties"]))
+            kind = feature["properties"]["kind"]
+            area_per_tree = ZONE_TREE_AREA_M2[kind]
+            # Match the existing browser rule: mapped tree-rich polygons do not
+            # receive additional scatter. Manual thinning still applies to nodes.
+            if len(mapped_index.query(geometry, predicate="intersects")) >= .1 * geometry.area / area_per_tree:
+                continue
+            inside = geometry.intersection(affected_area)
+            spacing = math.sqrt(area_per_tree)
+            min_x, min_y, max_x, max_y = inside.bounds
+            for x in range(math.floor(min_x / spacing), math.floor(max_x / spacing) + 1):
+                for y in range(math.floor(min_y / spacing), math.floor(max_y / spacing) + 1):
+                    key = f"zone:{kind}:{x}:{y}"
+                    if key in added_keys:
+                        continue
+                    point = Point((x + .1 + .8 * stable_fraction(f"x:{key}")) * spacing,
+                                  (y + .1 + .8 * stable_fraction(f"y:{key}")) * spacing)
+                    if not inside.covers(point):
+                        continue
+                    report["candidates"] += 1
+                    if not keep_zone_tree(point, key, zones):
+                        continue
+                    added_keys.add(key)
+                    tree = make_geojson_feature(point, {"kind": "tree", "source": "manual-zone-scatter"})
+                    tree["id"] = key
+                    output.append(tree)
+                    report["zone_trees"] += 1
+        result[dataset] = output
+    print("Manual tree density overrides:", json.dumps(report, sort_keys=True), flush=True)
+    return result
+
+
 def build_tree_datasets(green, obstacles, tree_points):
     if not green:
         raise RuntimeError(
@@ -456,6 +604,7 @@ def build_tree_datasets(green, obstacles, tree_points):
         "forest": polygon_features["forest"] + safe_trees["forest"],
         "urban": polygon_features["urban"] + safe_trees["urban"],
     }
+    datasets = apply_density_overrides(datasets)
     print("Polygon features by kind:", json.dumps(polygon_counts, sort_keys=True))
     print(
         "Merged polygon components:",

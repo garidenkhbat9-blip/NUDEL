@@ -2,8 +2,11 @@ import type { Map as MapLibreMap } from "maplibre-gl";
 import { TreesLayer, setTheme } from "maplibre-landmarks";
 
 export type RunUBPhase = "day" | "dawn" | "dusk" | "night";
+const layersByMap = new WeakMap<MapLibreMap, Map<string, TreesLayer>>();
 
 export function applyRunUBTrees(map: MapLibreMap, phase: RunUBPhase) {
+  let existing = layersByMap.get(map);
+  if (!existing) { existing = new Map(); layersByMap.set(map, existing); }
   const sources = [
     {
       sourceId: "runub-forest-source",
@@ -32,7 +35,7 @@ export function applyRunUBTrees(map: MapLibreMap, phase: RunUBPhase) {
     .layers?.find((layer) => layer.type === "symbol")?.id;
   const treesLayers = sources.map((source) => {
     if (map.getLayer(source.layerId)) {
-      map.removeLayer(source.layerId);
+      return existing.get(source.layerId);
     }
 
     if (!map.getSource(source.sourceId)) {
@@ -80,9 +83,26 @@ export function applyRunUBTrees(map: MapLibreMap, phase: RunUBPhase) {
     } else {
       map.addLayer(trees);
     }
+    existing.set(source.layerId, trees);
     return trees;
   });
 
   setTheme(map, phase);
   return treesLayers;
+}
+
+export function getRunUBTreeStats(map: MapLibreMap) {
+  return [...(layersByMap.get(map)?.entries() ?? [])].map(([id, layer]) => ({ id, season: layer.getSeason(), ...layer.getStats() }));
+}
+
+export function releaseDetachedRunUBTrees(map: MapLibreMap): void {
+  const layers = layersByMap.get(map);
+  for (const [id, layer] of layers ?? []) {
+    if (!map.getLayer(id)) {
+      // setStyle can detach custom layers without calling their onRemove. Stop
+      // source/terrain listeners BEFORE the new style emits its terrain event.
+      layer.onRemove();
+      layers?.delete(id);
+    }
+  }
 }

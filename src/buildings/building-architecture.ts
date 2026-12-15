@@ -3,18 +3,17 @@ import type {
   MapSourceDataEvent,
 } from "maplibre-gl";
 import {
-  BoxGeometry,
-  ConeGeometry,
-  DoubleSide,
-  InstancedMesh,
-  Matrix4,
+  ExtrudeGeometry,
   Mesh,
   MeshStandardMaterial,
-  Object3D,
-  RingGeometry,
-  SphereGeometry,
+  Path,
+  Shape,
   type BufferGeometry,
   Group,
+  HemisphereLight,
+  type Material,
+  Float32BufferAttribute,
+  Color,
 } from "three";
 import {
   ModuleLayer,
@@ -26,6 +25,19 @@ import {
   type Origin,
   type ViewState,
 } from "maplibre-landmarks";
+import { buildingHeight, buildingBase, materialIndex, buildingSeed, buildingTier, buildingVariant } from "./building-style";
+import { ENVIRONMENT_THEMES } from "../environment-theme";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { createFacadeMaterial, facadeGeometry, setFacadePalette } from "./building-facades";
+import { BUILDING_LOD, buildingDetailWeights, crownInRange } from "./building-lod";
+import { facadeRing } from "./building-geometry";
+
+type BuildingFeature = Pick<MapGeoJSONFeature, "geometry" | "properties" | "id"> & { sourceLayer?: string };
+
+/** Facades are prepared this far beyond the screen edge, before they scroll in. */
+const DISCOVERY_BUFFER_PX = 256;
+/** While moving, off-screen retained facades beyond this count may be released. */
+const MOTION_RETAIN_LIMIT = 1500;
 
 type BuildingArchetype =
   | "future-home"
@@ -56,17 +68,15 @@ interface BuildingFootprint {
   height: number;
   base: number;
   archetype: BuildingArchetype;
+  paletteIndex: number;
+  dayPaletteIndex: number;
+  crown: boolean;
+  seed: number;
+  variant: number;
+  tier: "low" | "mid" | "high";
 }
 
-const ARCHETYPES: BuildingArchetype[] = [
-  "future-home",
-  "neo-apartment",
-  "sky-garden",
-  "crystal",
-  "orbit",
-  "commercial",
-  "civic",
-];
+const BUILDING_TILE_MAX_ZOOM = 14;
 
 interface BuildingTier {
   from: number;
@@ -76,36 +86,24 @@ interface BuildingTier {
   offsetZ: number;
 }
 
-function tiersFor(building: BuildingFootprint): BuildingTier[] {
-  const hash = stableHash(building.key);
-  const offset = (hash % 2 === 0 ? 1 : -1)
-    * Math.min(Math.min(building.width, building.depth) * 0.025, 0.35);
-  const profiles: Record<BuildingArchetype, number[][]> = {
-    "future-home": [[0, 0.64, 1], [0.64, 1, 0.68]],
-    "neo-apartment": [[0, 0.5, 1], [0.5, 0.8, 0.78], [0.8, 1, 0.56]],
-    "sky-garden": [[0, 0.38, 1], [0.38, 0.67, 0.74], [0.67, 0.88, 0.54], [0.88, 1, 0.38]],
-    crystal: [[0, 0.16, 0.96], [0.16, 0.72, 0.74], [0.72, 1, 0.48]],
-    orbit: [[0, 0.48, 0.96], [0.48, 0.78, 0.82], [0.78, 0.93, 0.9], [0.93, 1, 0.62]],
-    commercial: [[0, 0.68, 1], [0.68, 0.88, 0.8], [0.88, 1, 0.6]],
-    civic: [[0, 0.32, 1], [0.32, 0.72, 0.76], [0.72, 0.94, 0.54], [0.94, 1, 0.38]],
-  };
-  const profile = profiles[building.archetype];
-  return profile.map(([from, to, scale], index) => ({
-    from,
-    to,
-    scale,
-    offsetX: index === 0 ? 0 : offset * (index % 2 === 0 ? -0.5 : 1),
-    offsetZ: index === 0 ? 0 : -offset * (index % 2 === 0 ? 1 : 0.5),
-  }));
+interface CachedBuildingGeometry {
+  body?: BufferGeometry;
+  trim?: BufferGeometry;
+  facade: BufferGeometry;
+  crownAttempted?: boolean;
 }
 
-function numberProperty(value: unknown): number | undefined {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string") {
-    const parsed = Number.parseFloat(value);
-    if (Number.isFinite(parsed)) return parsed;
+// Low pavilions on mid-rise roofs; taller buildings get a broader stepped crown.
+// Proportions follow architecture rather than a random decorative silhouette.
+function tiersFor(building: BuildingFootprint): BuildingTier[] {
+  if (building.height < 45 || building.archetype === "civic") {
+    return [{ from: 0, to: 1, scale: 0.74 + building.variant * 0.035, offsetX: 0, offsetZ: 0 }];
   }
-  return undefined;
+  const taper = (building.archetype === "crystal" ? 0.60 : 0.66) + building.variant * 0.035;
+  return [
+    { from: 0, to: 0.68, scale: 0.86, offsetX: 0, offsetZ: 0 },
+    { from: 0.68, to: 1, scale: taper, offsetX: 0, offsetZ: 0 },
+  ];
 }
 
 function stableHash(value: string): number {
@@ -117,18 +115,49 @@ function stableHash(value: string): number {
   return hash >>> 0;
 }
 
-function coordinateKey(feature: MapGeoJSONFeature): string {
-  if (typeof feature.id === "string" || typeof feature.id === "number") {
-    return `${feature.sourceLayer ?? "building"}:${feature.id}`;
+/**
+ * The same real building arrives with different coordinates from tiles of
+ * another zoom, and so with another key. Its identity is the key without the
+ * coordinate hash and count; together with an overlapping position it marks
+ * one building, so it is never shown twice nor faded in again.
+ */
+function buildingIdentity(key: string): string {
+  const parts = key.split(":");
+  return [parts[0], ...parts.slice(3)].join(":");
+}
+
+function sameBuilding(a: BuildingFootprint, b: BuildingFootprint): boolean {
+  if (a.key === b.key) return true;
+  if (buildingIdentity(a.key) !== buildingIdentity(b.key)) return false;
+  const reach = Math.max(a.width, a.depth, b.width, b.depth) * 0.5 + 2;
+  return Math.hypot(...localPosition(originAt(a.center), b.center)) < reach;
+}
+
+/** The previous building, if any, that `building` is a new tile version of. */
+function predecessorOf(building: BuildingFootprint, previous: Map<string, BuildingFootprint[]>) {
+  return previous.get(buildingIdentity(building.key))?.find(candidate => sameBuilding(candidate, building));
+}
+
+function byIdentity(buildings: Iterable<BuildingFootprint>) {
+  const index = new Map<string, BuildingFootprint[]>();
+  for (const building of buildings) {
+    const identity = buildingIdentity(building.key);
+    index.set(identity, [...(index.get(identity) ?? []), building]);
   }
+  return index;
+}
+
+export function coordinateKey(feature: BuildingFeature): string {
   if (feature.geometry.type !== "Polygon" && feature.geometry.type !== "MultiPolygon") {
     return `${feature.sourceLayer ?? "building"}:${feature.geometry.type}`;
   }
   const coordinates = JSON.stringify(feature.geometry.coordinates);
-  return `${feature.sourceLayer ?? "building"}:${stableHash(coordinates).toString(16)}`;
+  const properties = feature.properties ?? {};
+  // Geometry can be identical while a tile refresh changes its height or use.
+  return `${feature.sourceLayer ?? "building"}:${stableHash(coordinates).toString(16)}:${coordinates.length}:${buildingHeight(properties)}:${buildingBase(properties)}:${materialIndex(properties)}:${buildingSeed(properties, feature.id)}`;
 }
 
-function polygonsOf(feature: MapGeoJSONFeature): number[][][][] {
+function polygonsOf(feature: BuildingFeature): number[][][][] {
   const geometry = feature.geometry;
   if (geometry.type === "Polygon") return [geometry.coordinates as number[][][]];
   if (geometry.type === "MultiPolygon") return geometry.coordinates as number[][][][];
@@ -136,14 +165,25 @@ function polygonsOf(feature: MapGeoJSONFeature): number[][][][] {
 }
 
 function ringsForShape(polygon: number[][][]): number[][][] {
-  return polygon.map((ring) => {
-    const openRing = ring.length > 1
-      && ring[0][0] === ring[ring.length - 1][0]
-      && ring[0][1] === ring[ring.length - 1][1]
-      ? ring.slice(0, -1)
-      : ring;
-    return openRing;
-  });
+  return polygon.map(facadeRing);
+}
+
+function touchesBuildingTileBoundary(feature: BuildingFeature): boolean {
+  const tileCount = 2 ** BUILDING_TILE_MAX_ZOOM;
+  for (const polygon of polygonsOf(feature)) {
+    for (const ring of ringsForShape(polygon)) {
+      for (const [longitude, latitude] of ring) {
+        const x = (longitude + 180) / 360 * tileCount;
+        const radians = latitude * Math.PI / 180;
+        const y = (1 - Math.asinh(Math.tan(radians)) / Math.PI) / 2 * tileCount;
+        if (
+          Math.abs(x - Math.round(x)) < 0.02
+          || Math.abs(y - Math.round(y)) < 0.02
+        ) return true;
+      }
+    }
+  }
+  return false;
 }
 
 function pointInRing(point: [number, number], ring: number[][]): boolean {
@@ -158,13 +198,6 @@ function pointInRing(point: [number, number], ring: number[][]): boolean {
     if (crosses) inside = !inside;
   }
   return inside;
-}
-
-function pointInPolygon(point: [number, number], polygon: number[][][]): boolean {
-  const rings = ringsForShape(polygon);
-  return rings.length > 0
-    && pointInRing(point, rings[0])
-    && !rings.slice(1).some((ring) => pointInRing(point, ring));
 }
 
 function footprintCenter(ring: number[][]): [number, number] {
@@ -209,11 +242,10 @@ function footprintCenter(ring: number[][]): [number, number] {
 }
 
 function classifyArchetype(
-  feature: MapGeoJSONFeature,
+  feature: BuildingFeature,
   height: number,
   area: number,
-  compactness: number,
-  hash: number
+  compactness: number
 ): BuildingArchetype {
   const properties = feature.properties ?? {};
   const building = String(properties.building ?? properties.class ?? "").toLowerCase();
@@ -225,42 +257,20 @@ function classifyArchetype(
   if (/commercial|retail|office|industrial|warehouse|shop/.test(`${building} ${use}`)) {
     return "commercial";
   }
-  if (compactness > 0.76 && area > 350 && hash % 7 === 0) return "orbit";
   if (height >= 65) return "crystal";
+  if (compactness > 0.9 && area > 900 && height >= 45) return "orbit";
   if (height >= 30) return "sky-garden";
   if (height >= 13) return "neo-apartment";
   if (building === "apartments" || building === "residential") {
-    return hash % 3 === 0 ? "neo-apartment" : "future-home";
+    return "neo-apartment";
   }
   return "future-home";
 }
 
-function buildingHeight(
-  feature: MapGeoJSONFeature,
-  area: number,
-  hash: number
-): number {
-  const properties = feature.properties ?? {};
-  const supplied = numberProperty(properties.render_height)
-    ?? numberProperty(properties.height);
-  if (supplied !== undefined && supplied > 0) return Math.min(supplied, 240);
-
-  const floors = numberProperty(properties["building:levels"]);
-  if (floors !== undefined && floors > 0) return Math.max(4, Math.min(floors * 3.1, 180));
-  const type = String(properties.building ?? properties.class ?? "").toLowerCase();
-  if (/apartments|commercial|office|civic|public/.test(type)) {
-    return 12 + (hash % 12);
-  }
-  if (area > 2_500) return 18 + (hash % 16);
-  if (area > 1_000) return 12 + (hash % 12);
-  if (area > 600) return 8 + (hash % 10);
-  if (area > 220) return 7 + (hash % 7);
-  return 5 + (hash % 5);
-}
-
 function buildFootprint(
-  feature: MapGeoJSONFeature,
-  anchorOrigin: Origin
+  feature: BuildingFeature,
+  anchorOrigin: Origin,
+  key: string
 ): BuildingFootprint | undefined {
   const polygons = polygonsOf(feature);
   const outer = polygons[0]?.[0];
@@ -295,19 +305,16 @@ function buildFootprint(
     - Math.min(...oriented.map((point) => point.x));
   const depth = Math.max(...oriented.map((point) => point.z))
     - Math.min(...oriented.map((point) => point.z));
-  if (width < 2 || depth < 2 || width > 140 || depth > 140) return undefined;
+  if (!Number.isFinite(width + depth) || width <= 0 || depth <= 0) return undefined;
 
   area = Math.abs(area) / 2;
   const compactness = Math.min(area / (width * depth), 1);
-  const hash = stableHash(coordinateKey(feature));
   const properties = feature.properties ?? {};
-  const height = buildingHeight(feature, area, hash);
-  const base = Math.max(0, numberProperty(properties.render_min_height)
-    ?? numberProperty(properties.min_height)
-    ?? 0);
+  const height = buildingHeight(properties);
+  const base = buildingBase(properties);
 
   return {
-    key: coordinateKey(feature),
+    key,
     rings: polygons,
     center,
     width,
@@ -317,637 +324,740 @@ function buildFootprint(
     area,
     height: Math.max(height, base + 3),
     base,
-    archetype: classifyArchetype(feature, height, area, compactness, hash),
+    archetype: classifyArchetype(feature, height, area, compactness),
+    paletteIndex: materialIndex(properties, feature.id),
+    dayPaletteIndex: materialIndex(properties, feature.id, 'normal-day'),
+    crown: height >= 30 && safeCrown(feature),
+    seed: buildingSeed(properties, feature.id),
+    variant: buildingVariant(properties, feature.id),
+    tier: buildingTier(properties),
   };
+}
+
+function polygonShape(polygon: number[][][], origin: Origin): Shape | undefined {
+  const rings = ringsForShape(polygon);
+  const outer = rings[0];
+  if (!outer || outer.length < 3) return undefined;
+  const toShapePoint = (point: number[]) => {
+    const local = localPosition(origin, [point[0], point[1]]);
+    return [local[0], -local[2]] as const;
+  };
+  const shape = new Shape();
+  const first = toShapePoint(outer[0]);
+  shape.moveTo(first[0], first[1]);
+  for (const point of outer.slice(1)) {
+    const local = toShapePoint(point);
+    shape.lineTo(local[0], local[1]);
+  }
+  shape.closePath();
+  for (const ring of rings.slice(1)) {
+    if (ring.length < 3) continue;
+    const hole = new Path();
+    const start = toShapePoint(ring[0]);
+    hole.moveTo(start[0], start[1]);
+    for (const point of ring.slice(1)) {
+      const local = toShapePoint(point);
+      hole.lineTo(local[0], local[1]);
+    }
+    hole.closePath();
+    shape.holes.push(hole);
+  }
+  return shape;
+}
+
+function polygonCenter(
+  polygon: number[][][],
+  origin: Origin
+): [number, number, number] | undefined {
+  const outer = ringsForShape(polygon)[0];
+  return outer && outer.length >= 3
+    ? localPosition(origin, footprintCenter(outer))
+    : undefined;
+}
+
+function extrudedTier(
+  polygon: number[][][],
+  origin: Origin,
+  center: [number, number, number],
+  tier: BuildingTier,
+  height: number,
+  base: number,
+  rimWidth = 0
+): BufferGeometry | undefined {
+  const shape = polygonShape(polygon, origin);
+  if (!shape) return undefined;
+  if (rimWidth > 0) {
+    // A narrow perimeter in meters, never a luminous filled roof slab.
+    const points = shape.getPoints();
+    const xs = points.map(point => point.x), ys = points.map(point => point.y);
+    const span = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    const inset = Math.max(0.8, 1 - 2 * rimWidth / (span * tier.scale));
+    const hole = new Path();
+    points.forEach((point, index) => {
+      const x = center[0] + (point.x - center[0]) * inset;
+      const y = -center[2] + (point.y + center[2]) * inset;
+      if (index === 0) hole.moveTo(x, y); else hole.lineTo(x, y);
+    });
+    hole.closePath();
+    shape.holes.push(hole);
+  }
+  const geometry = new ExtrudeGeometry(shape, {
+    depth: Math.max(0.06, (tier.to - tier.from) * height),
+    bevelEnabled: false,
+  });
+  geometry.rotateX(-Math.PI / 2);
+  geometry.scale(tier.scale, 1, tier.scale);
+  geometry.translate(
+    center[0] * (1 - tier.scale) + tier.offsetX,
+    base + tier.from * height,
+    center[2] * (1 - tier.scale) + tier.offsetZ
+  );
+  return geometry;
+}
+
+function validGeometry(geometry: BufferGeometry): boolean {
+  const positions = geometry.getAttribute("position");
+  if (!positions || positions.count < 12) return false;
+  for (let index = 0; index < positions.count; index++) {
+    if (
+      !Number.isFinite(positions.getX(index))
+      || !Number.isFinite(positions.getY(index))
+      || !Number.isFinite(positions.getZ(index))
+    ) return false;
+  }
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry.boundingBox !== null
+    && geometry.boundingSphere !== null
+    && geometry.boundingSphere.radius > 0
+    && Number.isFinite(geometry.boundingSphere.radius);
+}
+
+// Scaling a concave footprint can put a crown outside the roof or across a courtyard.
+// Those buildings retain their native cap and procedural facade treatment.
+function safeCrown(feature: BuildingFeature): boolean {
+  if (feature.geometry.type !== "Polygon" || feature.geometry.coordinates.length !== 1) return false;
+  const ring = ringsForShape(feature.geometry.coordinates)[0];
+  if (ring.length < 3 || ring.length > 32) return false;
+  let winding = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length], c = ring[(i + 2) % ring.length];
+    const cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+    if (Math.abs(cross) < 1e-16) continue;
+    if (winding && winding !== Math.sign(cross)) return false;
+    winding = Math.sign(cross);
+  }
+  return winding !== 0 && !touchesBuildingTileBoundary(feature);
 }
 
 class BuildingArchitectureModule implements LayerModule {
   private context?: ModuleContext;
   private root = new Group();
   private anchor: [number, number] = [0, 0];
-  private stats = {
-    buildings: 0,
-    detailed: 0,
-    windows: 0,
-    threeDrawCalls: 0,
-    threeTriangles: 0,
-    cacheHits: 0,
-    cpuMs: 0,
-    maxBatchMs: 0,
-    queryMs: 0,
-    firstDetailedMs: null as number | null,
-  };
-  private stateFeatures = new Map<
-    string,
-    { source: string; sourceLayer: string; id: string | number; height: number }
-  >();
-  private static footprintCache = new Map<string, BuildingFootprint>();
-  private readonly detailMaterials = new Map<BuildingArchetype, MeshStandardMaterial>();
-  private readonly trimMaterial = new MeshStandardMaterial({
-    color: "#a9c5bf",
-    roughness: 0.35,
-    metalness: 0.55,
-    side: DoubleSide,
-  });
-  private windowMaterial: MeshStandardMaterial;
-  private readonly instanceGeometries = new Map<BuildingArchetype, BufferGeometry>();
-  private readonly windowGeometry = new BoxGeometry(0.82, 1.05, 0.08);
-  private readonly balconyGeometry = new BoxGeometry(1, 0.16, 0.3);
-  private readonly ringGeometry = new RingGeometry(0.82, 1, 24);
-  private sourceDataHandler?: (event: MapSourceDataEvent) => void;
-  private idleHandler?: () => void;
-  private updateFrame?: number;
+  private cache = new Map<string, CachedBuildingGeometry>();
+  private footprints = new Map<string, BuildingFootprint | null>();
+  private selected = new Map<string, BuildingFootprint>();
+  private selectedCrowns = new Set<string>();
+  private births = new Map<string, number>();
+  private fadeUntil = 0;
+  private roofWeight = { value: 0 };
+  private clock = { value: 0 };
+  // Six material families share ONE crown batch and one trim batch. A stable
+  // per-vertex family index selects uniform colors; switching themes only updates
+  // these colors, never the cached geometry or the set of material instances.
+  private roofColors = { value: ENVIRONMENT_THEMES["normal-day"].families.map(family => new Color(family.roof)) };
+  private accentColors = { value: ENVIRONMENT_THEMES["normal-day"].families.map(family => new Color(family.accent)) };
+  private roofEmission = { value: 0 };
+  private trimEmission = { value: 0 };
+  private normalDayMix = { value: 1 };
+  private materials = [new MeshStandardMaterial({ roughness: 0.72, metalness: 0.08 })];
+  private trim = new MeshStandardMaterial({ roughness: 0.48, metalness: 0.12 });
+  private facade = createFacadeMaterial();
+  private diagnosticDetails = { windows: true, roofs: true };
+  private fillLight = new HemisphereLight();
+  private timer?: ReturnType<typeof setTimeout>;
   private generationFrame?: number;
-  private contentSignature = "";
+  private disposePending?: () => void;
+  private pendingRoot?: Group;
+  private generation = 0;
+  private signature = "";
   private updating = false;
-  private pendingView?: ViewState;
-  private mountedAt = 0;
-  private mediumLod = false;
-  private nearLod = false;
+  private pending = false;
+  private dirty = true;
+  private awaitingRender = false;
+  private lastView = "";
+  private shadersReady = false;
+  private stats = {
+    buildings: 0, detailed: 0, crowns: 0, facadeWalls: 0, drawCalls: 0, triangles: 0,
+    tiers: { low: 0, mid: 0, high: 0 }, fallback: 0, crownFallback: 0,
+    cpuMs: 0, queryMs: 0, maxBatchMs: 0, readyMs: 0, cacheHits: 0, updates: 0,
+  };
 
   constructor(palette: BuildingPalette) {
-    this.windowMaterial = new MeshStandardMaterial({
-      color: "#6ba8ad",
-      emissive: "#78bdba",
-      emissiveIntensity: 0.16,
-      side: DoubleSide,
-      roughness: 0.35,
-      metalness: 0.24,
-    });
-
-    for (const archetype of ARCHETYPES) {
-      this.detailMaterials.set(archetype, new MeshStandardMaterial({
-        color: "#e9e2d2",
-        roughness: 0.48,
-        metalness: 0.18,
-      }));
+    // Tiny crown meshes fade independently; native building bodies stay opaque.
+    for (const material of [...this.materials, this.trim]) {
+      material.transparent = true;
+      // Once a crown fragment is drawn it must occlude its rear faces and other
+      // crowns. A merged transparent mesh cannot sort individual building faces.
+      material.depthWrite = true;
+      material.onBeforeCompile = shader => {
+        shader.uniforms.uRoofWeight = this.roofWeight;
+        shader.uniforms.uDetailTime = this.clock;
+        shader.uniforms.uNormalDayMix = this.normalDayMix;
+        shader.uniforms.uSurfacePalette = material === this.trim ? this.accentColors : this.roofColors;
+        shader.uniforms.uSurfaceEmission = material === this.trim ? this.trimEmission : this.roofEmission;
+        shader.vertexShader = shader.vertexShader.replace("#include <common>", `
+          #include <common>
+          attribute float detailBorn;
+          attribute vec2 roofFamily;
+          uniform float uNormalDayMix;
+          varying float vRoofFamily;
+          varying float vDetailBorn, vDetailDistance;
+        `).replace("#include <begin_vertex>", `
+          #include <begin_vertex>
+          vDetailBorn = detailBorn;
+          vRoofFamily = mix(roofFamily.x, roofFamily.y, uNormalDayMix);
+          vDetailDistance = length((modelMatrix * vec4(transformed, 1.0)).xz);
+        `);
+        shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `
+          #include <common>
+          uniform float uRoofWeight, uDetailTime;
+          uniform vec3 uSurfacePalette[6];
+          uniform float uSurfaceEmission;
+          varying float vRoofFamily;
+          varying float vDetailBorn, vDetailDistance;
+        `).replace("#include <color_fragment>", `
+          #include <color_fragment>
+          diffuseColor.rgb *= uSurfacePalette[int(vRoofFamily + 0.5)];
+        `).replace("#include <emissivemap_fragment>", `
+          #include <emissivemap_fragment>
+          totalEmissiveRadiance = uSurfacePalette[int(vRoofFamily + 0.5)] * uSurfaceEmission;
+        `).replace("#include <opaque_fragment>", `
+          diffuseColor.a *= uRoofWeight
+            * smoothstep(0.0, ${BUILDING_LOD.arrivalMs.toFixed(1)}, uDetailTime - vDetailBorn)
+            * (1.0 - smoothstep(${BUILDING_LOD.distanceStart.toFixed(1)}, ${BUILDING_LOD.distanceEnd.toFixed(1)}, vDetailDistance));
+          if (diffuseColor.a < 0.001) discard;
+          #include <opaque_fragment>
+        `);
+      };
     }
-
-    this.instanceGeometries.set(
-      "future-home",
-      new SphereGeometry(0.5, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2)
-    );
-    this.instanceGeometries.set("neo-apartment", new BoxGeometry(1, 1, 1));
-    this.instanceGeometries.set("sky-garden", new BoxGeometry(1, 1, 1));
-    this.instanceGeometries.set("crystal", new ConeGeometry(0.72, 1.8, 6));
-    this.instanceGeometries.set(
-      "orbit",
-      new SphereGeometry(0.5, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2)
-    );
-    this.instanceGeometries.set("commercial", new BoxGeometry(1, 1, 1));
-    this.instanceGeometries.set("civic", new SphereGeometry(0.5, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2));
-    this.applyPalette(palette);
+    this.setPalette(palette);
   }
+
+  private sourceData = (event: MapSourceDataEvent) => {
+    // Individual vector-tile arrivals carry `tile` without sourceDataType.
+    // Ignore idle/visibility notifications so our repaint cannot schedule itself.
+    if (event.sourceId !== "openmaptiles" || (!event.tile && event.sourceDataType !== "content")) return;
+    this.dirty = true;
+    this.awaitingRender = true;
+    // A late tile event can arrive after the map went idle. Ensure the frame
+    // that releases awaitingRender actually runs, rather than leaving work stuck.
+    this.context?.requestRepaint();
+  };
+
+  private rendered = () => {
+    // Tile content events precede the frame that makes features queryable.
+    if (!this.awaitingRender || this.context?.map.isMoving()) return;
+    this.awaitingRender = false;
+    this.dirty = true;
+    this.queueUpdate();
+  };
+
+
+  private restored = () => {
+    this.shadersReady = false;
+    this.signature = "";
+    this.dirty = true;
+    this.queueUpdate();
+  };
+
+  private resized = () => {
+    this.awaitingRender = true;
+    this.dirty = true;
+    this.context?.requestRepaint();
+  };
 
   onAdd(context: ModuleContext): void {
     this.context = context;
-    this.mountedAt = performance.now();
-    context.scene.add(this.root);
-    this.sourceDataHandler = (event) => {
-      if (event.sourceId === "openmaptiles" && event.sourceDataType === "content") {
-        this.queueUpdate();
-      }
-    };
-    context.map.on("sourcedata", this.sourceDataHandler);
-    this.idleHandler = () => this.queueUpdate();
-    context.map.on("idle", this.idleHandler);
-    this.queueUpdate();
+    context.scene.add(this.root, this.fillLight);
+    context.map.on("sourcedata", this.sourceData);
+    context.map.on("render", this.rendered);
+    context.map.on("resize", this.resized);
+    context.map.getCanvas().addEventListener("webglcontextrestored", this.restored);
   }
 
   private queueUpdate(): void {
-    if (this.updateFrame !== undefined || !this.context) return;
-    this.updateFrame = requestAnimationFrame(() => {
-      this.updateFrame = requestAnimationFrame(() => {
-        this.updateFrame = undefined;
-        const map = this.context?.map;
-        if (map) this.update(viewStateOf(map));
-      });
-    });
+    // Coalesce tile arrivals without an idle -> query -> repaint -> idle loop.
+    if (this.timer !== undefined || !this.context) return;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      if (this.context) this.update(viewStateOf(this.context.map));
+    }, 16);
   }
 
   update(view: ViewState): void {
-    if (!this.context) return;
-    if (this.updating) {
-      this.pendingView = view;
+    const context = this.context;
+    // The rendered-feature query is one indivisible call (10-80 ms on large
+    // screens), so a new query never starts mid-motion. Work already started
+    // keeps running during motion, ~3 ms per frame, and the screen buffer
+    // prepares facades before they scroll in.
+    if (!context || context.map.isMoving() || view.zoom < BUILDING_LOD.prepareZoom) return;
+    if (this.awaitingRender) return;
+    if (!context.map.getLayer("runub-building-base")) return;
+    if (context.map.getLayoutProperty("runub-architecture", "visibility") === "none") return;
+    if (this.updating) { this.pending = true; return; }
+    const canvas = context.map.getCanvas();
+    const viewKey = `${view.center.join(",")}:${view.zoom}:${view.bearing}:${view.pitch}:${canvas.clientWidth}:${canvas.clientHeight}`;
+    if (!this.dirty && viewKey === this.lastView) return;
+    this.lastView = viewKey;
+    this.dirty = false;
+    const started = performance.now();
+    const origin = originAt(view.center);
+    const unique = new Map<string, BuildingFootprint>();
+    // Query the visible native volumes, including their elevated roofs/walls.
+    // Every visible footprint is eligible: no nearest-N, ID, distance, width,
+    // compactness, tile-boundary or Polygon-only facade filter. A screen buffer
+    // prepares details before they scroll in.
+    const features = context.map.queryRenderedFeatures(
+      [[-DISCOVERY_BUFFER_PX, -DISCOVERY_BUFFER_PX],
+        [canvas.clientWidth + DISCOVERY_BUFFER_PX, canvas.clientHeight + DISCOVERY_BUFFER_PX]],
+      { layers: ["runub-building-base"] });
+    const queryMs = performance.now() - started;
+    // If a tile is still uploading, retry after its next rendered frame.
+    if (!features.length && !context.map.isSourceLoaded("openmaptiles")) {
+      this.awaitingRender = true;
       return;
     }
-    if (view.zoom < 14.8) {
-      this.mediumLod = false;
-      this.nearLod = false;
-      this.clearScene();
-      this.clearFeatureHeights();
-      this.contentSignature = "";
-      this.stats = {
-        buildings: 0,
-        detailed: 0,
-        windows: 0,
-        threeDrawCalls: 0,
-        threeTriangles: 0,
-        cacheHits: 0,
-        cpuMs: 0,
-        maxBatchMs: 0,
-        queryMs: 0,
-        firstDetailedMs: this.stats.firstDetailedMs,
-      };
-      return;
-    }
-
-    const queryStarted = performance.now();
-    const features = this.context.map.queryRenderedFeatures({
-      layers: ["runub-building-shadow"],
-    });
-    const anchorOrigin = originAt(view.center);
-    const unique = new Map<string, MapGeoJSONFeature>();
-    for (const feature of features) {
-      const key = coordinateKey(feature);
-      if (!unique.has(key)) unique.set(key, feature);
-    }
-
-    let cacheHits = 0;
-    const candidates = [...unique.values()]
-      .map((feature) => {
-        const key = coordinateKey(feature);
-        const cached = BuildingArchitectureModule.footprintCache.get(key);
-        if (cached) {
-          BuildingArchitectureModule.footprintCache.delete(key);
-          BuildingArchitectureModule.footprintCache.set(key, cached);
-          cacheHits++;
-          return cached;
-        }
-        const footprint = buildFootprint(feature, anchorOrigin);
-        if (footprint) {
-          BuildingArchitectureModule.footprintCache.set(key, footprint);
-          if (BuildingArchitectureModule.footprintCache.size > 1_500) {
-            const oldest = BuildingArchitectureModule.footprintCache.keys().next().value;
-            if (oldest !== undefined) BuildingArchitectureModule.footprintCache.delete(oldest);
-          }
-        }
-        return footprint;
-      })
-      .filter((building): building is BuildingFootprint => building !== undefined)
-      .sort((a, b) => {
-        const distanceA = Math.hypot(...localPosition(anchorOrigin, a.center));
-        const distanceB = Math.hypot(...localPosition(anchorOrigin, b.center));
-        return distanceA - distanceB;
-      })
-      .slice(0, window.innerWidth < 700 ? 450 : 1_800);
-    const queryMs = performance.now() - queryStarted;
-    if (candidates.length === 0) {
-      this.contentSignature = "";
-      return;
-    }
-
-    if (this.mediumLod ? view.zoom < 14.9 : view.zoom >= 15.2) {
-      this.mediumLod = !this.mediumLod;
-    }
-    if (this.nearLod ? view.zoom < 15.7 : view.zoom >= 16) {
-      this.nearLod = !this.nearLod;
-    }
-    const lod = this.nearLod ? "near" : this.mediumLod ? "medium" : "far";
-    const signature = `${lod}:${candidates
-      .map((building) => building.key)
-      .sort()
-      .join("|")}`;
-    if (signature === this.contentSignature) return;
-
     this.updating = true;
-    const detailsByArchetype = new Map<BuildingArchetype, Matrix4[]>();
-    const windowMatrices: Matrix4[] = [];
-    const balconyMatrices: Matrix4[] = [];
-    const ringMatrices: Matrix4[] = [];
-    const dummy = new Object3D();
-    const buildOrigin = originAt(view.center);
-    const nextStateFeatures = new Map<
-      string,
-      { source: string; sourceLayer: string; id: string | number; height: number }
-    >();
-    let detailedCount = 0;
-    let candidateIndex = 0;
-    let cpuMs = 0;
+    this.pending = false;
+    const version = ++this.generation;
+    let cpuMs = queryMs;
     let maxBatchMs = 0;
-
-    const processBatch = () => {
+    let featureIndex = 0;
+    let discoveryFallback = 0;
+    const discover = () => {
       this.generationFrame = undefined;
-      if (!this.context) {
+      if (!this.context || version !== this.generation) return;
+      // At most ~3 ms per frame, moving or not.
+      const batchStarted = performance.now();
+      while (featureIndex < features.length && performance.now() - batchStarted < 3) {
+        const feature = features[featureIndex++];
+        const properties = feature.properties ?? {};
+        // Low-rise bands are still completely faded out here; the native tint
+        // and roof cap style them without preparing thousands of distant walls.
+        if (view.zoom < BUILDING_LOD.roofStart && buildingTier(properties) === "low") continue;
+        const key = coordinateKey(feature);
+        if (unique.has(key)) continue;
+        let building = this.footprints.get(key);
+        if (building === undefined) {
+          // A malformed feature must not abort discovery for the rest of the city.
+          try { building = buildFootprint(feature, origin, key) ?? null; }
+          catch { building = null; }
+          this.footprints.set(key, building);
+        }
+        if (building) {
+          unique.set(key, building);
+        } else discoveryFallback++;
+      }
+      const duration = performance.now() - batchStarted;
+      cpuMs += duration;
+      maxBatchMs = Math.max(maxBatchMs, duration);
+      if (featureIndex < features.length) {
+        this.generationFrame = requestAnimationFrame(discover);
+      } else {
+        prepare();
+      }
+    };
+    const prepare = () => {
+      const selectionStarted = performance.now();
+      const crownLimit = window.innerWidth < 700 ? 16 : 32;
+      // A retained building whose newer tile version was just discovered is
+      // replaced by it, never drawn twice.
+      const discovered = byIdentity(unique.values());
+      const replaced = (building: BuildingFootprint) => !!predecessorOf(building, discovered);
+      // The rendered-feature query can drop a roof before its distance fade
+      // ends (especially at a screen edge). Retain only the bounded previous
+      // crown selection through the full fade; never expand facade discovery.
+      for (const key of this.selectedCrowns) {
+        const building = this.selected.get(key);
+        if (building && !unique.has(key) && !replaced(building) && crownInRange(
+          Math.hypot(...localPosition(origin, building.center)),
+          Math.hypot(building.width, building.depth) * 0.5, true)) unique.set(key, building);
+      }
+      // A batch finished while the camera moves never drops a shown facade: it
+      // only grows. Pruning to the visible city waits until the camera settles.
+      const growOnly = context.map.isMoving();
+      if (growOnly) {
+        const retained = [...this.selected.values()]
+          .filter(building => !unique.has(building.key) && !replaced(building));
+        const room = Math.max(0, MOTION_RETAIN_LIMIT - unique.size);
+        if (retained.length > room) {
+          // Only past the bound, release the farthest; those are off-screen and
+          // outside the discovery buffer, so nothing visible disappears.
+          retained.sort((a, b) => Math.hypot(...localPosition(origin, a.center))
+            - Math.hypot(...localPosition(origin, b.center)));
+          retained.length = room;
+        }
+        for (const building of retained) unique.set(building.key, building);
+      }
+      // Ordinary facades cover all visible buildings; only optional crowns are
+      // capped. Each facade wall stays two triangles even for a tall skyscraper.
+      const candidates = [...unique.values()].map(building => ({
+        building, distance: Math.hypot(...localPosition(origin, building.center)),
+      }))
+        // Small hysteresis prevents nearest-N churn while panning/zooming.
+        .sort((a, b) => (a.distance - (this.selected.has(a.building.key) ? 120 : 0))
+          - (b.distance - (this.selected.has(b.building.key) ? 120 : 0))
+          || a.building.key.localeCompare(b.building.key))
+        .map(item => item.building);
+      const crownKeys = new Set(candidates.filter(building => building.crown
+          && crownInRange(Math.hypot(...localPosition(origin, building.center)),
+            Math.hypot(building.width, building.depth) * 0.5, this.selectedCrowns.has(building.key)))
+        .sort((a, b) => Number(this.selectedCrowns.has(b.key)) - Number(this.selectedCrowns.has(a.key)))
+        .slice(0, crownLimit).map(building => building.key));
+      while (this.footprints.size > 1600) this.footprints.delete(this.footprints.keys().next().value!);
+      const signature = candidates.map(building => building.key).sort().join("|")
+        + ":crowns:" + [...crownKeys].sort().join("|");
+      if (signature === this.signature) {
         this.updating = false;
+        if (this.pending || this.dirty) this.queueUpdate();
         return;
       }
-      const batchStarted = performance.now();
-      while (
-        candidateIndex < candidates.length
-        && performance.now() - batchStarted < 5
-      ) {
-      const building = candidates[candidateIndex++];
-      const feature = unique.get(building.key);
-      if (
-        feature
-        && (typeof feature.id === "string" || typeof feature.id === "number")
-        && feature.source
-        && feature.sourceLayer
-      ) {
-        const stateKey = `${feature.source}:${feature.sourceLayer}:${feature.id}`;
-        nextStateFeatures.set(stateKey, {
-          source: feature.source,
-          sourceLayer: feature.sourceLayer,
-          id: feature.id,
-          height: building.height,
-        });
-        const previous = this.stateFeatures.get(stateKey);
-        if (!previous || previous.height !== building.height) {
-          this.context.map.setFeatureState(
-            { source: feature.source, sourceLayer: feature.sourceLayer, id: feature.id },
-            { runubHeight: building.height }
-          );
-        }
-      }
-      const visibleHeight = building.height;
-      const visibleBase = building.base;
-      const center = localPosition(buildOrigin, building.center);
-      const compact = building.compactness >= 0.58
-        && Math.min(building.width, building.depth) >= 5;
-      const tiers = tiersFor(building);
-      const topTier = tiers[tiers.length - 1];
-      const topCenter: [number, number, number] = [
-        center[0] + topTier.offsetX,
-        center[1],
-        center[2] + topTier.offsetZ,
-      ];
-
-      if (
-        !this.mediumLod
-        || !compact
-        || !pointInPolygon(building.center, building.rings[0])
-      ) continue;
-      detailedCount++;
-      const minDimension = Math.min(building.width, building.depth);
-      const detailList = detailsByArchetype.get(building.archetype) ?? [];
-
-      const addInstance = (
-        scale: [number, number, number],
-        y: number,
-        geometryRotation = building.rotation
-      ) => {
-        dummy.position.set(topCenter[0], y, topCenter[2]);
-        dummy.rotation.set(0, geometryRotation, 0);
-        dummy.scale.set(...scale);
-        dummy.updateMatrix();
-        detailList.push(dummy.matrix.clone());
+      const bodies: BufferGeometry[][] = this.materials.map(() => []);
+      const trims: BufferGeometry[] = [];
+      const facades: BufferGeometry[] = [];
+      let index = 0;
+      let detailed = 0;
+      let cacheHits = 0;
+      let crowns = 0;
+      const tiers = { low: 0, mid: 0, high: 0 };
+      let fallback = discoveryFallback;
+      let crownFallback = 0;
+      const renderedBuildings = new Map<string, BuildingFootprint>();
+      const renderedCrowns = new Set<string>();
+      const activeBirths = new Map<string, number>();
+      const previous = byIdentity(this.selected.values());
+      // A new tile version of a shown building keeps its age: no second fade-in.
+      const inherited = (prefix: string, building: BuildingFootprint) => {
+        if (this.births.has(`${prefix}${building.key}`)) return undefined;
+        const predecessor = predecessorOf(building, previous);
+        return predecessor ? this.births.get(`${prefix}${predecessor.key}`) : undefined;
       };
+      const detailPart = (geometry: BufferGeometry, key: string, position: [number, number, number], family?: [number, number], inheritedBorn?: number) => {
+        const born = this.births.get(key) ?? inheritedBorn ?? -1;
+        activeBirths.set(key, born);
+        const part = geometry.clone().translate(...position);
+        part.setAttribute("detailBorn", new Float32BufferAttribute(
+          new Float32Array(part.getAttribute("position").count).fill(born), 1));
+        if (family !== undefined) {
+          // Both assignments are cached together. Theme switching only changes a
+          // uniform; the approved Night mix and the new Day roofs stay aligned.
+          const indices = new Float32Array(part.getAttribute("position").count * 2);
+          for (let i = 0; i < indices.length; i += 2) indices.set(family, i);
+          part.setAttribute("roofFamily", new Float32BufferAttribute(indices, 2));
+        }
+        return part;
+      };
+      cpuMs += performance.now() - selectionStarted;
+      const disposeBatches = () => [...bodies.flat(), ...trims, ...facades].forEach(geometry => geometry.dispose());
+      this.disposePending = disposeBatches;
 
-      if (building.archetype === "future-home") {
-        const capHeight = Math.max(1.2, Math.min(minDimension * 0.24, 3.2));
-        addInstance(
-          [minDimension * 0.3, capHeight, minDimension * 0.3],
-          visibleBase + visibleHeight + capHeight * 0.5
-        );
-      } else if (building.archetype === "neo-apartment") {
-        addInstance(
-          [building.width * topTier.scale, 0.18, building.depth * topTier.scale],
-          visibleBase + visibleHeight + 0.09
-        );
-      } else if (building.archetype === "sky-garden") {
-        addInstance(
-          [building.width * topTier.scale, 0.22, building.depth * topTier.scale],
-          visibleBase + visibleHeight + 0.11
-        );
-      } else if (building.archetype === "crystal") {
-        const capHeight = Math.max(3, Math.min(building.height * 0.13, 10));
-        addInstance(
-          [minDimension * topTier.scale * 0.3, capHeight, minDimension * topTier.scale * 0.3],
-          visibleBase + visibleHeight + capHeight * 0.46,
-          building.rotation + Math.PI / 4
-        );
-      } else if (building.archetype === "orbit") {
-        const radius = minDimension * topTier.scale * 0.35;
-        dummy.position.set(topCenter[0], visibleBase + visibleHeight + 0.14, topCenter[2]);
-        dummy.rotation.set(-Math.PI / 2, 0, 0);
-        dummy.scale.set(radius, radius, radius);
-        dummy.updateMatrix();
-        ringMatrices.push(dummy.matrix.clone());
-      } else if (building.archetype === "commercial") {
-        addInstance(
-          [building.width * topTier.scale * 0.8, 0.18, building.depth * topTier.scale * 0.8],
-          visibleBase + visibleHeight + 0.08
-        );
-      } else {
-        const radius = minDimension * topTier.scale * 0.27;
-        addInstance(
-          [radius * 2, Math.max(2, Math.min(building.height * 0.12, 8)), radius * 2],
-          visibleBase + visibleHeight
-        );
-      }
-      detailsByArchetype.set(building.archetype, detailList);
-
-      const windowLimit = window.innerWidth < 700 ? 3_500 : 12_000;
-      const buildingWindowMatrices: Matrix4[] = [];
-      const buildingWindowLimit = Math.min(windowLimit, 2_400);
-      let buildingWindowOverflow = false;
-      if (this.nearLod && visibleHeight - visibleBase > 10) {
-        for (const polygon of building.rings) {
-          const outerRing = ringsForShape(polygon)[0];
-          if (!outerRing || outerRing.length < 3) continue;
-          const polygonCenter = localPosition(
-            buildOrigin,
-            footprintCenter(outerRing)
-          );
-          const footprintRing = outerRing.map((point) =>
-            localPosition(buildOrigin, [point[0], point[1]])
-          );
-          const rows = Math.max(
-            0,
-            Math.floor((visibleHeight - visibleBase - 1.2) / 3.2)
-          );
-          for (let edgeIndex = 0; edgeIndex < footprintRing.length; edgeIndex++) {
-            if (buildingWindowMatrices.length >= buildingWindowLimit) {
-              buildingWindowOverflow = true;
-              break;
+      const batch = () => {
+        this.generationFrame = undefined;
+        if (!this.context || version !== this.generation) { disposeBatches(); return; }
+        // At most ~3 ms per frame, moving or not.
+        const batchStarted = performance.now();
+        while (index < candidates.length && performance.now() - batchStarted < 3) {
+          const building = candidates[index++];
+          try {
+            let cached = this.cache.get(building.key);
+            if (!cached) {
+              const buildingOrigin = originAt(building.center);
+              const walls = building.rings.map(part => facadeGeometry(ringsForShape(part).map(ring =>
+                ring.map(point => localPosition(buildingOrigin, [point[0], point[1]]))),
+                building.base, building.height, building.seed));
+              const facade = mergeGeometries(walls, false);
+              walls.forEach(wall => wall.dispose());
+              if (!facade || !validGeometry(facade)) { facade?.dispose(); fallback++; continue; }
+              cached = { facade };
+              this.cache.set(building.key, cached);
+            } else {
+              cacheHits++;
+              this.cache.delete(building.key);
+              this.cache.set(building.key, cached);
             }
-            const start = footprintRing[edgeIndex];
-            const end = footprintRing[(edgeIndex + 1) % footprintRing.length];
-            const edgeX = end[0] - start[0];
-            const edgeZ = end[2] - start[2];
-            const edgeLength = Math.hypot(edgeX, edgeZ);
-            if (edgeLength < 3.5) continue;
-
-            const columns = Math.min(8, Math.max(1, Math.floor((edgeLength - 1.2) / 2.8)));
-            if (rows === 0) continue;
-            const midpointX = (start[0] + end[0]) * 0.5;
-            const midpointZ = (start[2] + end[2]) * 0.5;
-            const outwardX = midpointX - polygonCenter[0];
-            const outwardZ = midpointZ - polygonCenter[2];
-            const outwardLength = Math.hypot(outwardX, outwardZ);
-            if (outwardLength === 0) continue;
-
-            const faceAngle = Math.atan2(outwardX, outwardZ);
-            for (let row = 0; row < rows; row++) {
-              const y = visibleBase + 1 + row * 3.2;
-              if (y + 1.05 > visibleBase + visibleHeight - 0.35) continue;
-              if (buildingWindowMatrices.length >= buildingWindowLimit) {
-                buildingWindowOverflow = true;
-                break;
-              }
-              for (let column = 0; column < columns; column++) {
-                if (buildingWindowMatrices.length >= buildingWindowLimit) {
-                  buildingWindowOverflow = true;
-                  break;
+            // Crowns are optional. Never discard/rebuild a good facade when a
+            // crown is newly selected or fails; cache failures to avoid retries
+            // on every pan. Every tower keeps its windows and native roof cap.
+            if (crownKeys.has(building.key) && !cached.crownAttempted) {
+              cached.crownAttempted = true;
+              const parts: BufferGeometry[] = [];
+              let body: BufferGeometry | null = null;
+              let trim: BufferGeometry | undefined;
+              try {
+                const buildingOrigin = originAt(building.center);
+                const polygon = building.rings[0];
+                const center = polygonCenter(polygon, buildingOrigin)!;
+                const crownHeight = Math.max(1.2, Math.min(
+                  (building.height - building.base) * 0.065,
+                  Math.min(building.width, building.depth) * 0.16, 5));
+                const tiers = tiersFor(building);
+                for (const tier of tiers) {
+                  const geometry = extrudedTier(polygon, buildingOrigin, center, tier, crownHeight, building.height + 0.20);
+                  if (geometry) parts.push(geometry);
                 }
-                const along = (column + 1) / (columns + 1);
-                dummy.position.set(
-                  start[0] + edgeX * along + (outwardX / outwardLength) * 0.055,
-                  y,
-                  start[2] + edgeZ * along + (outwardZ / outwardLength) * 0.055
-                );
-                dummy.rotation.set(0, faceAngle, 0);
-                const litVariation = stableHash(
-                  `${building.key}:${edgeIndex}:${row}:${column}`
-                ) % 5;
-                const size = litVariation === 0 ? 0.82 : 1;
-                dummy.scale.set(size, size, 1);
-                dummy.updateMatrix();
-                buildingWindowMatrices.push(dummy.matrix.clone());
+                body = mergeGeometries(parts, false);
+                const shoulder = tiers[0];
+                trim = extrudedTier(polygon, buildingOrigin, center,
+                  { from: 0, to: 1, scale: shoulder.scale + 0.006, offsetX: 0, offsetZ: 0 },
+                  0.14, building.height + 0.20 + crownHeight * shoulder.to - 0.07, 0.22);
+                if (body && trim && validGeometry(body) && validGeometry(trim)) {
+                  cached.body = body; cached.trim = trim;
+                }
+              } catch (error) {
+                console.warn("[RunUB crown unavailable; facade preserved]", error);
+              } finally {
+                parts.forEach(geometry => geometry.dispose());
+                if (body !== cached.body) body?.dispose();
+                if (trim !== cached.trim) trim?.dispose();
               }
             }
-
-            if (building.archetype === "neo-apartment" || building.archetype === "sky-garden") {
-              const balconyRows = Math.min(2, Math.floor((visibleHeight - visibleBase) / 12));
-              for (let row = 0; row < balconyRows; row++) {
-                dummy.position.set(
-                  midpointX + (outwardX / outwardLength) * 0.12,
-                  visibleBase + (visibleHeight - visibleBase) * (row + 1) / (balconyRows + 1),
-                  midpointZ + (outwardZ / outwardLength) * 0.12
-                );
-                dummy.rotation.set(0, -Math.atan2(edgeZ, edgeX), 0);
-                dummy.scale.set(edgeLength * 0.9, 1, 1);
-                dummy.updateMatrix();
-                balconyMatrices.push(dummy.matrix.clone());
-              }
+            if (crownKeys.has(building.key) && !cached.body) crownFallback++;
+            const position = localPosition(origin, building.center);
+            // Only a small selection of landmarks/high-rises receives roof meshes.
+            if (cached.body && cached.trim && crownKeys.has(building.key)) {
+              const crownBorn = inherited("c:", building);
+              bodies[0].push(detailPart(cached.body, `c:${building.key}`, position, [building.paletteIndex, building.dayPaletteIndex], crownBorn));
+              trims.push(detailPart(cached.trim, `c:${building.key}`, position, [building.paletteIndex, building.dayPaletteIndex], crownBorn));
+              crowns++;
+              renderedCrowns.add(building.key);
             }
+            facades.push(detailPart(cached.facade, `f:${building.key}`, position, undefined, inherited("f:", building)));
+            renderedBuildings.set(building.key, building);
+            detailed++;
+            tiers[building.tier]++;
+          } catch (error) {
+            fallback++;
+            console.warn("[RunUB facade unavailable; native tint and cap preserved]", error);
           }
         }
-      }
-      if (
-        !buildingWindowOverflow
-        && buildingWindowMatrices.length > 0
-        && windowMatrices.length + buildingWindowMatrices.length <= windowLimit
-      ) {
-        windowMatrices.push(...buildingWindowMatrices);
-      }
-    }
-
-    const batchMs = performance.now() - batchStarted;
-    cpuMs += batchMs;
-    maxBatchMs = Math.max(maxBatchMs, batchMs);
-    if (candidateIndex < candidates.length) {
-      this.generationFrame = requestAnimationFrame(processBatch);
-        return;
-      }
-
-      const nextRoot = new Group();
-    for (const [key, feature] of this.stateFeatures) {
-      if (!nextStateFeatures.has(key)) {
-        this.context.map.removeFeatureState(feature, "runubHeight");
-      }
-    }
-    this.stateFeatures = nextStateFeatures;
-
-    for (const [archetype, matrices] of detailsByArchetype) {
-      const geometry = this.instanceGeometries.get(archetype);
-      const material = this.detailMaterials.get(archetype);
-      if (!geometry || !material || matrices.length === 0) continue;
-      const mesh = new InstancedMesh(geometry, material, matrices.length);
-      matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.computeBoundingSphere();
-      mesh.frustumCulled = true;
-      nextRoot.add(mesh);
-    }
-
-    if (windowMatrices.length > 0) {
-      const windows = new InstancedMesh(
-        this.windowGeometry,
-        this.windowMaterial,
-        windowMatrices.length
-      );
-      windowMatrices.forEach((matrix, index) => windows.setMatrixAt(index, matrix));
-      windows.instanceMatrix.needsUpdate = true;
-      windows.computeBoundingSphere();
-      windows.frustumCulled = true;
-      nextRoot.add(windows);
-    }
-    if (balconyMatrices.length > 0) {
-      const balconies = new InstancedMesh(
-        this.balconyGeometry,
-        this.trimMaterial,
-        balconyMatrices.length
-      );
-      balconyMatrices.forEach((matrix, index) => balconies.setMatrixAt(index, matrix));
-      balconies.instanceMatrix.needsUpdate = true;
-      balconies.computeBoundingSphere();
-      nextRoot.add(balconies);
-    }
-    if (ringMatrices.length > 0) {
-      const rings = new InstancedMesh(this.ringGeometry, this.trimMaterial, ringMatrices.length);
-      ringMatrices.forEach((matrix, index) => rings.setMatrixAt(index, matrix));
-      rings.instanceMatrix.needsUpdate = true;
-      rings.computeBoundingSphere();
-      nextRoot.add(rings);
-    }
-
-    let threeTriangles = 0;
-    for (const object of nextRoot.children) {
-      if (!(object instanceof Mesh)) continue;
-      const geometry = object.geometry;
-      const triangleCount = (
-        geometry.index?.count ?? geometry.getAttribute("position").count
-      ) / 3;
-      threeTriangles += triangleCount * (object instanceof InstancedMesh ? object.count : 1);
-    }
-    const threeDrawCalls = nextRoot.children.length;
-
-    this.clearScene();
-    for (const child of [...nextRoot.children]) {
-      nextRoot.remove(child);
-      this.root.add(child);
-    }
-    this.anchor = view.center;
-    const firstDetailed = this.stats.firstDetailedMs === null && detailedCount > 0;
-    this.stats = {
-      buildings: candidates.length,
-      detailed: detailedCount,
-      windows: windowMatrices.length,
-      threeDrawCalls,
-      threeTriangles: Math.round(threeTriangles),
-      cacheHits,
-      cpuMs: Math.round(cpuMs * 100) / 100,
-      maxBatchMs: Math.round(maxBatchMs * 100) / 100,
-      queryMs: Math.round(queryMs * 100) / 100,
-      firstDetailedMs: this.stats.firstDetailedMs
-        ?? (detailedCount > 0 ? Math.round(performance.now() - this.mountedAt) : null),
+        const duration = performance.now() - batchStarted;
+        cpuMs += duration;
+        maxBatchMs = Math.max(maxBatchMs, duration);
+        if (index < candidates.length) {
+          this.generationFrame = requestAnimationFrame(batch);
+          return;
+        }
+        while (this.cache.size > 1024) {
+          const oldest = this.cache.keys().next().value!;
+          const cached = this.cache.get(oldest)!;
+          cached.body?.dispose(); cached.trim?.dispose(); cached.facade.dispose(); this.cache.delete(oldest);
+        }
+        const nextRoot = new Group();
+        const mergeStarted = performance.now();
+        const addMesh = (parts: BufferGeometry[], material: Material) => {
+          if (!parts.length) return;
+          const merged = mergeGeometries(parts, false);
+          if (merged) {
+            merged.computeBoundingBox();
+            merged.computeBoundingSphere();
+            const mesh = new Mesh(merged, material);
+            // MapLibre owns projection/near clipping. The bounded merged batch
+            // must not be rejected using Three's separate frustum assumptions.
+            mesh.frustumCulled = false;
+            mesh.renderOrder = material === this.facade ? 1 : 0;
+            nextRoot.add(mesh);
+          }
+        };
+        try {
+          bodies.forEach((parts, i) => addMesh(parts, this.materials[i]));
+          addMesh(trims, this.trim);
+          addMesh(facades, this.facade);
+        } catch (error) {
+          this.clearScene(nextRoot);
+          this.updating = false;
+          if (this.pending || this.dirty) this.queueUpdate();
+          console.warn("[RunUB roof accent batch skipped]", error);
+          return;
+        } finally { disposeBatches(); this.disposePending = undefined; }
+        cpuMs += performance.now() - mergeStarted;
+        this.pendingRoot = nextRoot;
+        // Keep the previous accents visible until the next set is ready. Base geometry
+        // never changes, even if compilation fails or the WebGL context is interrupted.
+        // Materials and shader variants are shared by every batch and every theme.
+        // Compile once per context, rather than holding every cached pan for warm-up.
+        const ready = this.shadersReady || !nextRoot.children.length
+          ? Promise.resolve() : context.core.warmUp(nextRoot, context.scene);
+        void ready.then(() => {
+          if (!this.context || version !== this.generation) { this.clearScene(nextRoot); return; }
+          if (nextRoot.children.length) this.shadersReady = true;
+          const current = viewStateOf(context.map);
+          const cameraChanged = context.map.isMoving() || current.zoom !== view.zoom
+            || current.bearing !== view.bearing || current.pitch !== view.pitch
+            || current.center[0] !== view.center[0] || current.center[1] !== view.center[1];
+          // A grow-only batch is world-anchored and removes nothing, so it may be
+          // shown while the camera is still moving; the next motion update follows.
+          if (cameraChanged && growOnly && context.map.isMoving()) {
+            this.dirty = true;
+          } else if (cameraChanged) {
+            // Preparation/compilation is asynchronous. Never flash a batch for
+            // an old zoom into the scene after the user has changed the camera.
+            this.clearScene(nextRoot);
+            this.pendingRoot = undefined;
+            this.dirty = true;
+            return;
+          }
+          this.clearScene(this.root);
+          this.root = nextRoot;
+          this.pendingRoot = undefined;
+          this.anchor = [...view.center];
+          context.scene.add(nextRoot);
+          this.place(originAt(context.map.getCenter().toArray()));
+          this.signature = signature;
+          this.selected = renderedBuildings;
+          this.selectedCrowns = renderedCrowns;
+          // Start new arrivals after compilation; existing details retain their age.
+          const now = performance.now();
+          const hasArrivals = [...activeBirths.values()].some(born => born < 0);
+          if (hasArrivals) {
+            for (const [key, born] of activeBirths) if (born < 0) activeBirths.set(key, now);
+            for (const child of nextRoot.children) {
+              const attribute = (child as Mesh).geometry.getAttribute("detailBorn");
+              for (let i = 0; i < attribute.count; i++) {
+                if (attribute.getX(i) < 0) attribute.setX(i, now);
+              }
+              attribute.needsUpdate = true;
+            }
+          }
+          // Briefly leaving the viewport must not restart an existing wall's
+          // arrival fade. Keep a bounded LRU of ages, like the geometry cache.
+          for (const [key, born] of activeBirths) {
+            this.births.delete(key);
+            this.births.set(key, born);
+          }
+          while (this.births.size > 4096) this.births.delete(this.births.keys().next().value!);
+          this.fadeUntil = hasArrivals ? now + BUILDING_LOD.arrivalMs : 0;
+          this.stats = {
+            buildings: features.length, detailed, crowns, tiers, fallback, crownFallback,
+            facadeWalls: nextRoot.children.filter(child => (child as Mesh).material === this.facade)
+              .reduce((sum, child) => sum + (child as Mesh).geometry.getAttribute("position").count / 6, 0),
+            drawCalls: nextRoot.children.length,
+            triangles: nextRoot.children.reduce((sum, child) => {
+              const geometry = (child as Mesh).geometry;
+              return sum + (geometry.index?.count ?? geometry.getAttribute("position").count) / 3;
+            }, 0), cpuMs: Math.round(cpuMs * 100) / 100,
+            queryMs: Math.round(queryMs * 100) / 100,
+            maxBatchMs: Math.round(maxBatchMs * 100) / 100,
+            readyMs: Math.round(performance.now() - started), cacheHits,
+            updates: this.stats.updates + 1,
+          };
+          if (import.meta.env.DEV) console.info("[RunUB roof accents]", this.stats);
+          context.requestRepaint();
+        }).catch(error => {
+          this.clearScene(nextRoot);
+          this.pendingRoot = undefined;
+          console.warn("[RunUB roof accents unavailable; base buildings preserved]", error);
+        }).finally(() => {
+          this.updating = false;
+          if (this.context && (this.pending || this.dirty)) this.queueUpdate();
+        });
+        // warmUp queues compilation for the next custom-layer render; explicitly wake
+        // it even when the map and trees are idle.
+        context.requestRepaint();
+      };
+      batch();
     };
-    this.contentSignature = signature;
-    this.updating = false;
-    this.context.requestRepaint();
-    if (import.meta.env.DEV) {
-      console.debug("[RunUB building generation]", JSON.stringify(this.stats));
-      if (firstDetailed && this.stats.firstDetailedMs !== null) {
-        console.info("[RunUB first detailed buildings]", `${this.stats.firstDetailedMs}ms`);
-      }
-    }
-    if (this.pendingView) {
-      this.pendingView = undefined;
-      this.queueUpdate();
-    }
-    };
-
-    processBatch();
+    discover();
   }
 
   place(origin: Origin): void {
-    if (this.root.children.length === 0) return;
-    const position = localPosition(origin, this.anchor);
-    this.root.position.set(position[0], position[1], position[2]);
+    this.root.position.set(...localPosition(origin, this.anchor));
+    if (this.context) {
+      const weights = buildingDetailWeights(this.context.map.getZoom(), !!this.facade.uniforms.uNeon.value);
+      this.roofWeight.value = this.diagnosticDetails.roofs ? weights.roof : 0;
+      this.facade.uniforms.uRoof.value = this.diagnosticDetails.roofs ? weights.roof : 0;
+      this.facade.uniforms.uWindows.value = this.diagnosticDetails.windows ? weights.windows : 0;
+      this.facade.uniforms.uDensity.value = weights.density;
+      this.clock.value = performance.now();
+      this.facade.uniforms.uTime.value = this.clock.value;
+    }
   }
 
+  frame(): boolean { return performance.now() < this.fadeUntil; }
+
   setPalette(palette: BuildingPalette): void {
-    this.applyPalette(palette);
+    this.normalDayMix.value = palette.visualMode === 'normal' && palette.phase === 'day' ? 1 : 0;
+    const theme = ENVIRONMENT_THEMES[`${palette.visualMode}-${palette.phase}`];
+    setFacadePalette(this.facade, `${palette.visualMode}-${palette.phase}`);
+    this.fillLight.color.set(theme.lighting.fillSky);
+    this.fillLight.groundColor.set(theme.lighting.fillGround);
+    this.fillLight.intensity = theme.lighting.fillIntensity;
+    theme.families.forEach((family, i) => {
+      this.roofColors.value[i].set(family.roof);
+      this.accentColors.value[i].set(family.accent);
+    });
+    this.roofEmission.value = theme.lighting.roofEmission;
+    this.trimEmission.value = theme.lighting.trimEmission;
     this.context?.requestRepaint();
   }
 
-  styleChanged(attached: boolean): void {
-    if (!attached) this.stateFeatures.clear();
+  refresh(): void { this.dirty = true; this.queueUpdate(); }
+  setDiagnosticDetails(details: { windows: boolean; roofs: boolean }): void {
+    this.diagnosticDetails = details;
+    this.facade.visible = details.windows || details.roofs;
+    this.materials.forEach(material => { material.visible = details.roofs; });
+    this.trim.visible = details.roofs;
+    this.context?.requestRepaint();
+  }
+  getSelection() {
+    return [...this.selected.values()].map(building => ({
+      key: building.key, center: building.center, height: building.height,
+      crown: this.selectedCrowns.has(building.key),
+      tier: building.tier,
+      family: building.paletteIndex, dayFamily: building.dayPaletteIndex,
+    }));
+  }
+  getStats() {
+    return { ...this.stats, updating: this.updating, cached: this.cache.size,
+      dirty: this.dirty, awaitingRender: this.awaitingRender, queued: this.timer !== undefined,
+      weights: buildingDetailWeights(this.context?.map.getZoom() ?? 0, !!this.facade.uniforms.uNeon.value),
+      selectionHash: stableHash(this.signature),
+      culledMeshes: this.root.children.filter(child => child.frustumCulled).length,
+      lod: (this.context?.map.getZoom() ?? 0) <= BUILDING_LOD.roofStart ? "base"
+        : (this.context?.map.getZoom() ?? 0) < BUILDING_LOD.detailFull ? "fading" : "full",
+      settled: !this.updating && !this.dirty && !this.awaitingRender && this.timer === undefined
+        && performance.now() >= this.fadeUntil };
   }
 
-  getStats(): Readonly<typeof this.stats> {
-    return this.stats;
+  private clearScene(root: Group): void {
+    for (const child of [...root.children]) {
+      if (child instanceof Mesh) child.geometry.dispose();
+      root.remove(child);
+    }
+    root.removeFromParent();
   }
 
   onRemove(): void {
-    if (this.context && this.sourceDataHandler) {
-      this.context.map.off("sourcedata", this.sourceDataHandler);
-      this.sourceDataHandler = undefined;
-    }
-    if (this.context && this.idleHandler) {
-      this.context.map.off("idle", this.idleHandler);
-      this.idleHandler = undefined;
-    }
-    if (this.updateFrame !== undefined) {
-      cancelAnimationFrame(this.updateFrame);
-      this.updateFrame = undefined;
-    }
-    if (this.generationFrame !== undefined) {
-      cancelAnimationFrame(this.generationFrame);
-      this.generationFrame = undefined;
-    }
-    this.clearFeatureHeights();
-    this.clearScene();
-    this.root.removeFromParent();
-    for (const geometry of this.instanceGeometries.values()) geometry.dispose();
-    this.windowGeometry.dispose();
-    this.balconyGeometry.dispose();
-    this.ringGeometry.dispose();
-    for (const material of this.detailMaterials.values()) material.dispose();
-    this.trimMaterial.dispose();
-    this.windowMaterial.dispose();
-    this.pendingView = undefined;
-    this.updating = false;
+    this.generation++;
+    clearTimeout(this.timer);
+    if (this.generationFrame !== undefined) cancelAnimationFrame(this.generationFrame);
+    this.disposePending?.();
+    this.disposePending = undefined;
+    if (this.pendingRoot) this.clearScene(this.pendingRoot);
+    this.pendingRoot = undefined;
+    this.context?.map.off("sourcedata", this.sourceData);
+    this.context?.map.off("render", this.rendered);
+    this.context?.map.off("resize", this.resized);
+    this.context?.map.getCanvas().removeEventListener("webglcontextrestored", this.restored);
+    this.clearScene(this.root);
+    this.fillLight.removeFromParent();
+    this.fillLight.dispose();
+    this.cache.forEach(cached => { cached.body?.dispose(); cached.trim?.dispose(); cached.facade.dispose(); });
+    this.cache.clear(); this.footprints.clear(); this.selected.clear(); this.births.clear();
+    this.materials.forEach(material => material.dispose());
+    this.trim.dispose();
+    this.facade.dispose();
     this.context = undefined;
-  }
-
-  private applyPalette(palette: BuildingPalette): void {
-    this.trimMaterial.color.set(
-      palette.visualMode === "neon"
-        ? palette.phase === "night" ? "#64cfff" : "#4c9cac"
-        : palette.phase === "night" ? "#bb906a" : "#8cafa0"
-    );
-    ARCHETYPES.forEach((archetype, index) => {
-      this.detailMaterials.get(archetype)?.color.set(
-        archetype === "sky-garden"
-          ? palette.visualMode === "neon" ? "#4dd6ae" : palette.phase === "night" ? "#46705b" : "#9bbc8c"
-          : archetype === "civic"
-            ? palette.visualMode === "neon" ? "#d8a9ff" : palette.phase === "night" ? "#e1b879" : "#e8d8b7"
-            : palette.visualMode === "neon"
-              ? index % 2 === 0 ? "#54dfff" : "#bf8cff"
-              : palette.phase === "night" ? "#e1b879" : "#e8e4d9"
-      );
-    });
-    this.windowMaterial.color.set(
-      palette.visualMode === "neon" ? "#72edff" : palette.phase === "night" ? "#ffd28a" : "#548d96"
-    );
-    this.windowMaterial.emissive.set(
-      palette.visualMode === "neon" ? "#51dfff" : palette.phase === "night" ? "#ffae52" : "#75c9dd"
-    );
-    this.windowMaterial.emissiveIntensity =
-      palette.visualMode === "neon" ? 1.6 : palette.phase === "night" ? 0.85 : 0.28;
-    this.detailMaterials.forEach((material, archetype) => {
-      material.emissive.set(
-        palette.visualMode === "neon" && ARCHETYPES.indexOf(archetype) >= 3
-          ? "#4d83ff"
-          : "#000000"
-      );
-      material.emissiveIntensity = palette.visualMode === "neon" ? 0.5 : 0;
-    });
-  }
-
-  private clearScene(): void {
-    for (const child of [...this.root.children]) {
-      if (child instanceof Mesh || child instanceof InstancedMesh) {
-        if (child.geometry !== this.windowGeometry
-          && child.geometry !== this.balconyGeometry
-          && child.geometry !== this.ringGeometry
-          && ![...this.instanceGeometries.values()].includes(child.geometry)) {
-          child.geometry.dispose();
-        }
-      }
-      this.root.remove(child);
-    }
-  }
-
-  private clearFeatureHeights(): void {
-    if (!this.context) return;
-    for (const feature of this.stateFeatures.values()) {
-      this.context.map.removeFeatureState(feature, "runubHeight");
-    }
-    this.stateFeatures.clear();
   }
 }
 
@@ -956,18 +1066,13 @@ export class BuildingArchitectureLayer extends ModuleLayer {
 
   constructor(palette: BuildingPalette) {
     const architecture = new BuildingArchitectureModule(palette);
-    super("runub-architecture", architecture, {
-      debounceMs: 40,
-      minZoom: 14.8,
-    });
+    super("runub-architecture", architecture, { debounceMs: 16, minZoom: BUILDING_LOD.prepareZoom });
     this.architecture = architecture;
   }
 
-  setPalette(palette: BuildingPalette): void {
-    this.architecture.setPalette(palette);
-  }
-
-  getStats(): Readonly<{ buildings: number; detailed: number; windows: number }> {
-    return this.architecture.getStats();
-  }
+  setPalette(palette: BuildingPalette): void { this.architecture.setPalette(palette); }
+  refresh(): void { this.architecture.refresh(); }
+  getStats() { return this.architecture.getStats(); }
+  getSelection() { return this.architecture.getSelection(); }
+  setDiagnosticDetails(details: { windows: boolean; roofs: boolean }) { this.architecture.setDiagnosticDetails(details); }
 }

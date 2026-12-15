@@ -21,7 +21,7 @@
       "id": "background",
       "type": "background",
       "paint": {
-        "background-color": "#F5F5EE"
+        "background-color": "#DFE4E8"
       }
     },
     {
@@ -52,9 +52,26 @@
       "source": "openmaptiles",
       "source-layer": "park",
       "paint": {
-        "fill-color": "#AEDFD5",
-        "fill-opacity": 0.7,
-        "fill-outline-color": "rgba(95, 208, 100, 1)"
+        "fill-color": "#A9CFA1",
+        "fill-opacity": [
+          "match",
+          [
+            "coalesce",
+            [
+              "get",
+              "class"
+            ],
+            ""
+          ],
+          [
+            "national_park",
+            "nature_reserve",
+            "protected_area"
+          ],
+          0.08,
+          0.65
+        ],
+        "fill-outline-color": "#639E72"
       }
     },
     {
@@ -63,11 +80,12 @@
       "source": "openmaptiles",
       "source-layer": "park",
       "paint": {
-        "line-color": "rgba(228, 241, 215, 1)",
+        "line-color": "#639E72",
         "line-dasharray": [
           1,
           1.5
-        ]
+        ],
+        "line-opacity": 0.25
       }
     },
     {
@@ -75,7 +93,6 @@
       "type": "fill",
       "source": "openmaptiles",
       "source-layer": "landuse",
-      "maxzoom": 12,
       "filter": [
         "==",
         [
@@ -85,7 +102,104 @@
         "residential"
       ],
       "paint": {
-        "fill-color": "#AEDFD5"
+        "fill-color": [
+          "match",
+          [
+            "coalesce",
+            [
+              "get",
+              "class"
+            ],
+            ""
+          ],
+          [
+            "residential",
+            "suburb",
+            "neighbourhood"
+          ],
+          "#D7DEE4",
+          [
+            "cemetery"
+          ],
+          "#A3C497",
+          [
+            "track"
+          ],
+          "#B99C79",
+          [
+            "pitch",
+            "playground"
+          ],
+          "#CCD6D9",
+          "#D9DFE4"
+        ],
+        "fill-opacity": 0.7
+      }
+    },
+    {
+      "id": "runub-landuse-other",
+      "type": "fill",
+      "source": "openmaptiles",
+      "source-layer": "landuse",
+      "filter": [
+        "match",
+        [
+          "coalesce",
+          [
+            "get",
+            "class"
+          ],
+          ""
+        ],
+        [
+          "commercial",
+          "industrial",
+          "retail",
+          "garages",
+          "university",
+          "college",
+          "kindergarten",
+          "library",
+          "playground",
+          "stadium",
+          "bus_station"
+        ],
+        true,
+        false
+      ],
+      "paint": {
+        "fill-color": [
+          "match",
+          [
+            "coalesce",
+            [
+              "get",
+              "class"
+            ],
+            ""
+          ],
+          [
+            "residential",
+            "suburb",
+            "neighbourhood"
+          ],
+          "#D7DEE4",
+          [
+            "cemetery"
+          ],
+          "#A3C497",
+          [
+            "track"
+          ],
+          "#B99C79",
+          [
+            "pitch",
+            "playground"
+          ],
+          "#CCD6D9",
+          "#D9DFE4"
+        ],
+        "fill-opacity": 0.7
       }
     },
     {
@@ -103,8 +217,78 @@
       ],
       "paint": {
         "fill-antialias": false,
-        "fill-color": "#AEDFD5",
-        "fill-opacity": 0.4
+        "fill-color": [
+          "match",
+          [
+            "coalesce",
+            [
+              "get",
+              "class"
+            ],
+            ""
+          ],
+          "wood",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "subclass"
+              ],
+              ""
+            ],
+            "forest",
+            "#568F66",
+            "#639E72"
+          ],
+          "grass",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "subclass"
+              ],
+              ""
+            ],
+            [
+              "park",
+              "recreation_ground",
+              "village_green"
+            ],
+            "#A9CFA1",
+            [
+              "garden",
+              "flowerbed"
+            ],
+            "#8CBD8E",
+            [
+              "meadow",
+              "grassland"
+            ],
+            "#A3C497",
+            [
+              "scrub",
+              "heath"
+            ],
+            "#8EB086",
+            "#B1D3A6"
+          ],
+          "wetland",
+          "#83B49E",
+          "sand",
+          "#CBAE86",
+          "ice",
+          "#DAEBEB",
+          "farmland",
+          "#A3C497",
+          "rock",
+          "#B99C79",
+          "#D7DEE4"
+        ],
+        "fill-opacity": 0.92
       }
     },
     {
@@ -122,8 +306,78 @@
       ],
       "paint": {
         "fill-antialias": false,
-        "fill-color": "#AEDFD5",
-        "fill-opacity": 0.3
+        "fill-color": [
+          "match",
+          [
+            "coalesce",
+            [
+              "get",
+              "class"
+            ],
+            ""
+          ],
+          "wood",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "subclass"
+              ],
+              ""
+            ],
+            "forest",
+            "#568F66",
+            "#639E72"
+          ],
+          "grass",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "subclass"
+              ],
+              ""
+            ],
+            [
+              "park",
+              "recreation_ground",
+              "village_green"
+            ],
+            "#A9CFA1",
+            [
+              "garden",
+              "flowerbed"
+            ],
+            "#8CBD8E",
+            [
+              "meadow",
+              "grassland"
+            ],
+            "#A3C497",
+            [
+              "scrub",
+              "heath"
+            ],
+            "#8EB086",
+            "#B1D3A6"
+          ],
+          "wetland",
+          "#83B49E",
+          "sand",
+          "#CBAE86",
+          "ice",
+          "#DAEBEB",
+          "farmland",
+          "#A3C497",
+          "rock",
+          "#B99C79",
+          "#D7DEE4"
+        ],
+        "fill-opacity": 0.92
       }
     },
     {
@@ -141,8 +395,78 @@
       ],
       "paint": {
         "fill-antialias": false,
-        "fill-color": "#AEDFD5",
-        "fill-opacity": 0.8
+        "fill-color": [
+          "match",
+          [
+            "coalesce",
+            [
+              "get",
+              "class"
+            ],
+            ""
+          ],
+          "wood",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "subclass"
+              ],
+              ""
+            ],
+            "forest",
+            "#568F66",
+            "#639E72"
+          ],
+          "grass",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "subclass"
+              ],
+              ""
+            ],
+            [
+              "park",
+              "recreation_ground",
+              "village_green"
+            ],
+            "#A9CFA1",
+            [
+              "garden",
+              "flowerbed"
+            ],
+            "#8CBD8E",
+            [
+              "meadow",
+              "grassland"
+            ],
+            "#A3C497",
+            [
+              "scrub",
+              "heath"
+            ],
+            "#8EB086",
+            "#B1D3A6"
+          ],
+          "wetland",
+          "#83B49E",
+          "sand",
+          "#CBAE86",
+          "ice",
+          "#DAEBEB",
+          "farmland",
+          "#A3C497",
+          "rock",
+          "#B99C79",
+          "#D7DEE4"
+        ],
+        "fill-opacity": 0.92
       }
     },
     {
@@ -161,10 +485,79 @@
       ],
       "paint": {
         "fill-antialias": true,
-        "fill-opacity": 0.8,
-        "fill-pattern": "wetland_bg_11",
+        "fill-opacity": 0.92,
         "fill-translate-anchor": "map",
-        "fill-color": "#AEDFD5"
+        "fill-color": [
+          "match",
+          [
+            "coalesce",
+            [
+              "get",
+              "class"
+            ],
+            ""
+          ],
+          "wood",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "subclass"
+              ],
+              ""
+            ],
+            "forest",
+            "#568F66",
+            "#639E72"
+          ],
+          "grass",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "subclass"
+              ],
+              ""
+            ],
+            [
+              "park",
+              "recreation_ground",
+              "village_green"
+            ],
+            "#A9CFA1",
+            [
+              "garden",
+              "flowerbed"
+            ],
+            "#8CBD8E",
+            [
+              "meadow",
+              "grassland"
+            ],
+            "#A3C497",
+            [
+              "scrub",
+              "heath"
+            ],
+            "#8EB086",
+            "#B1D3A6"
+          ],
+          "wetland",
+          "#83B49E",
+          "sand",
+          "#CBAE86",
+          "ice",
+          "#DAEBEB",
+          "farmland",
+          "#A3C497",
+          "rock",
+          "#B99C79",
+          "#D7DEE4"
+        ]
       }
     },
     {
@@ -181,7 +574,38 @@
         "pitch"
       ],
       "paint": {
-        "fill-color": "#AEDFD5"
+        "fill-color": [
+          "match",
+          [
+            "coalesce",
+            [
+              "get",
+              "class"
+            ],
+            ""
+          ],
+          [
+            "residential",
+            "suburb",
+            "neighbourhood"
+          ],
+          "#D7DEE4",
+          [
+            "cemetery"
+          ],
+          "#A3C497",
+          [
+            "track"
+          ],
+          "#B99C79",
+          [
+            "pitch",
+            "playground"
+          ],
+          "#CCD6D9",
+          "#D9DFE4"
+        ],
+        "fill-opacity": 0.7
       }
     },
     {
@@ -198,7 +622,38 @@
         "track"
       ],
       "paint": {
-        "fill-color": "#AEDFD5"
+        "fill-color": [
+          "match",
+          [
+            "coalesce",
+            [
+              "get",
+              "class"
+            ],
+            ""
+          ],
+          [
+            "residential",
+            "suburb",
+            "neighbourhood"
+          ],
+          "#D7DEE4",
+          [
+            "cemetery"
+          ],
+          "#A3C497",
+          [
+            "track"
+          ],
+          "#B99C79",
+          [
+            "pitch",
+            "playground"
+          ],
+          "#CCD6D9",
+          "#D9DFE4"
+        ],
+        "fill-opacity": 0.7
       }
     },
     {
@@ -215,7 +670,38 @@
         "cemetery"
       ],
       "paint": {
-        "fill-color": "#AEDFD5"
+        "fill-color": [
+          "match",
+          [
+            "coalesce",
+            [
+              "get",
+              "class"
+            ],
+            ""
+          ],
+          [
+            "residential",
+            "suburb",
+            "neighbourhood"
+          ],
+          "#D7DEE4",
+          [
+            "cemetery"
+          ],
+          "#A3C497",
+          [
+            "track"
+          ],
+          "#B99C79",
+          [
+            "pitch",
+            "playground"
+          ],
+          "#CCD6D9",
+          "#D9DFE4"
+        ],
+        "fill-opacity": 0.7
       }
     },
     {
@@ -232,7 +718,38 @@
         "hospital"
       ],
       "paint": {
-        "fill-color": "#AEDFD5"
+        "fill-color": [
+          "match",
+          [
+            "coalesce",
+            [
+              "get",
+              "class"
+            ],
+            ""
+          ],
+          [
+            "residential",
+            "suburb",
+            "neighbourhood"
+          ],
+          "#D7DEE4",
+          [
+            "cemetery"
+          ],
+          "#A3C497",
+          [
+            "track"
+          ],
+          "#B99C79",
+          [
+            "pitch",
+            "playground"
+          ],
+          "#CCD6D9",
+          "#D9DFE4"
+        ],
+        "fill-opacity": 0.7
       }
     },
     {
@@ -249,7 +766,38 @@
         "school"
       ],
       "paint": {
-        "fill-color": "#AEDFD5"
+        "fill-color": [
+          "match",
+          [
+            "coalesce",
+            [
+              "get",
+              "class"
+            ],
+            ""
+          ],
+          [
+            "residential",
+            "suburb",
+            "neighbourhood"
+          ],
+          "#D7DEE4",
+          [
+            "cemetery"
+          ],
+          "#A3C497",
+          [
+            "track"
+          ],
+          "#B99C79",
+          [
+            "pitch",
+            "playground"
+          ],
+          "#CCD6D9",
+          "#D9DFE4"
+        ],
+        "fill-opacity": 0.7
       }
     },
     {
@@ -266,7 +814,7 @@
         "tunnel"
       ],
       "paint": {
-        "line-color": "#8BBFE8",
+        "line-color": "#8EC5E8",
         "line-dasharray": [
           3,
           3
@@ -284,7 +832,7 @@
           20,
           6
         ],
-        "line-opacity": 1,
+        "line-opacity": 0.9,
         "line-width": [
           "interpolate",
           [
@@ -329,7 +877,7 @@
         "line-cap": "round"
       },
       "paint": {
-        "line-color": "#8BBFE8",
+        "line-color": "#8EC5E8",
         "line-width": [
           "interpolate",
           [
@@ -343,7 +891,8 @@
           0.5,
           20,
           6
-        ]
+        ],
+        "line-opacity": 0.9
       }
     },
     {
@@ -374,7 +923,7 @@
         "line-cap": "round"
       },
       "paint": {
-        "line-color": "#8BBFE8",
+        "line-color": "#8EC5E8",
         "line-width": [
           "interpolate",
           [
@@ -388,7 +937,8 @@
           0.5,
           20,
           6
-        ]
+        ],
+        "line-opacity": 0.9
       }
     },
     {
@@ -405,7 +955,31 @@
         "tunnel"
       ],
       "paint": {
-        "fill-color": "#8BBFE8"
+        "fill-color": [
+          "match",
+          [
+            "coalesce",
+            [
+              "get",
+              "class"
+            ],
+            ""
+          ],
+          [
+            "pond",
+            "basin",
+            "swimming_pool"
+          ],
+          "#A2D1EA",
+          [
+            "ocean",
+            "lake"
+          ],
+          "#73ADD2",
+          "#8EC5E8"
+        ],
+        "fill-outline-color": "#C1E0ED",
+        "fill-opacity": 1
       }
     },
     {
@@ -422,7 +996,78 @@
         "sand"
       ],
       "paint": {
-        "fill-color": "#AEDFD5"
+        "fill-color": [
+          "match",
+          [
+            "coalesce",
+            [
+              "get",
+              "class"
+            ],
+            ""
+          ],
+          "wood",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "subclass"
+              ],
+              ""
+            ],
+            "forest",
+            "#568F66",
+            "#639E72"
+          ],
+          "grass",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "subclass"
+              ],
+              ""
+            ],
+            [
+              "park",
+              "recreation_ground",
+              "village_green"
+            ],
+            "#A9CFA1",
+            [
+              "garden",
+              "flowerbed"
+            ],
+            "#8CBD8E",
+            [
+              "meadow",
+              "grassland"
+            ],
+            "#A3C497",
+            [
+              "scrub",
+              "heath"
+            ],
+            "#8EB086",
+            "#B1D3A6"
+          ],
+          "wetland",
+          "#83B49E",
+          "sand",
+          "#CBAE86",
+          "ice",
+          "#DAEBEB",
+          "farmland",
+          "#A3C497",
+          "rock",
+          "#B99C79",
+          "#D7DEE4"
+        ],
+        "fill-opacity": 0.92
       }
     },
     {
@@ -444,8 +1089,8 @@
         false
       ],
       "paint": {
-        "fill-color": "rgba(229, 228, 224, 1)",
-        "fill-opacity": 0.7
+        "fill-color": "#ABB5C0",
+        "fill-opacity": 0.8
       }
     },
     {
@@ -478,7 +1123,7 @@
         ]
       ],
       "paint": {
-        "line-color": "#f0ede9",
+        "line-color": "#ABB5C0",
         "line-width": [
           "interpolate",
           [
@@ -525,7 +1170,7 @@
         ]
       ],
       "paint": {
-        "line-color": "#f0ede9",
+        "line-color": "#ABB5C0",
         "line-width": [
           "interpolate",
           [
@@ -578,7 +1223,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#D7DDD9",
+        "line-color": "#C8CED5",
         "line-dasharray": [
           0.5,
           0.25
@@ -600,7 +1245,9 @@
           4,
           20,
           15
-        ]
+        ],
+        "line-opacity": 0.75,
+        "line-blur": 0
       }
     },
     {
@@ -636,7 +1283,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#D7DDD9",
+        "line-color": "#C8CED5",
         "line-dasharray": [
           0.5,
           0.25
@@ -656,7 +1303,9 @@
           4,
           20,
           11
-        ]
+        ],
+        "line-opacity": 0.75,
+        "line-blur": 0
       }
     },
     {
@@ -687,7 +1336,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#D7DDD9",
+        "line-color": "#C8CED5",
         "line-width": [
           "interpolate",
           [
@@ -705,7 +1354,9 @@
           4,
           20,
           15
-        ]
+        ],
+        "line-opacity": 0.75,
+        "line-blur": 0
       }
     },
     {
@@ -741,20 +1392,8 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#D7DDD9",
-        "line-opacity": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          12,
-          0,
-          12.5,
-          1
-        ],
+        "line-color": "#C8CED5",
+        "line-opacity": 0.75,
         "line-width": [
           "interpolate",
           [
@@ -772,7 +1411,8 @@
           4,
           20,
           15
-        ]
+        ],
+        "line-blur": 0
       }
     },
     {
@@ -808,7 +1448,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#D7DDD9",
+        "line-color": "#C8CED5",
         "line-width": [
           "interpolate",
           [
@@ -822,7 +1462,9 @@
           1.5,
           20,
           17
-        ]
+        ],
+        "line-opacity": 0.75,
+        "line-blur": 0
       }
     },
     {
@@ -858,7 +1500,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#D7DDD9",
+        "line-color": "#C8CED5",
         "line-width": [
           "interpolate",
           [
@@ -876,7 +1518,9 @@
           1.75,
           20,
           22
-        ]
+        ],
+        "line-opacity": 0.75,
+        "line-blur": 0
       }
     },
     {
@@ -915,7 +1559,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#D7DDD9",
+        "line-color": "#C8CED5",
         "line-dasharray": [
           0.5,
           0.25
@@ -937,7 +1581,9 @@
           1.75,
           20,
           22
-        ]
+        ],
+        "line-opacity": 0.75,
+        "line-blur": 0
       }
     },
     {
@@ -982,7 +1628,53 @@
         ]
       ],
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-dasharray": [
           1,
           0.75
@@ -1000,7 +1692,9 @@
           0.5,
           20,
           10
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -1039,7 +1733,53 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -1057,7 +1797,9 @@
           2.5,
           20,
           11.5
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -1093,7 +1835,53 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -1109,7 +1897,9 @@
           2,
           20,
           7.5
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -1140,7 +1930,53 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -1158,7 +1994,9 @@
           2.5,
           20,
           11.5
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -1193,7 +2031,53 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -1209,7 +2093,9 @@
           2.5,
           20,
           11.5
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -1245,7 +2131,53 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -1261,7 +2193,9 @@
           0.5,
           20,
           10
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -1297,7 +2231,53 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -1313,7 +2293,9 @@
           1,
           20,
           18
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -1352,7 +2334,53 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -1368,7 +2396,9 @@
           1,
           20,
           18
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -1400,7 +2430,53 @@
         ]
       ],
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -1416,7 +2492,9 @@
           0.75,
           20,
           2
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -1444,7 +2522,7 @@
         ]
       ],
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": "#E3E6E9",
         "line-dasharray": [
           0.2,
           8
@@ -1464,7 +2542,9 @@
           3,
           20,
           8
-        ]
+        ],
+        "line-opacity": 0.5,
+        "line-blur": 0
       }
     },
     {
@@ -1496,7 +2576,53 @@
         ]
       ],
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -1512,7 +2638,9 @@
           0.75,
           20,
           2
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -1540,7 +2668,7 @@
         ]
       ],
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": "#E3E6E9",
         "line-dasharray": [
           0.2,
           8
@@ -1560,7 +2688,9 @@
           3,
           20,
           8
-        ]
+        ],
+        "line-opacity": 0.5,
+        "line-blur": 0
       }
     },
     {
@@ -1581,7 +2711,20 @@
         false
       ],
       "paint": {
-        "fill-pattern": "pedestrian_polygon"
+        "fill-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          "#CDD4DC"
+        ],
+        "fill-opacity": 1
       }
     },
     {
@@ -1627,7 +2770,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#D7DDD9",
+        "line-color": "#C8CED5",
         "line-width": [
           "interpolate",
           [
@@ -1645,7 +2788,9 @@
           4,
           20,
           15
-        ]
+        ],
+        "line-opacity": 0.75,
+        "line-blur": 0
       }
     },
     {
@@ -1687,7 +2832,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#D7DDD9",
+        "line-color": "#C8CED5",
         "line-width": [
           "interpolate",
           [
@@ -1703,7 +2848,9 @@
           4,
           20,
           11
-        ]
+        ],
+        "line-opacity": 0.75,
+        "line-blur": 0
       }
     },
     {
@@ -1757,7 +2904,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#D7DDD9",
+        "line-color": "#C8CED5",
         "line-width": [
           "interpolate",
           [
@@ -1775,7 +2922,9 @@
           4,
           20,
           15
-        ]
+        ],
+        "line-opacity": 0.75,
+        "line-blur": 0
       }
     },
     {
@@ -1836,20 +2985,8 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#D7DDD9",
-        "line-opacity": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          12,
-          0,
-          12.5,
-          1
-        ],
+        "line-color": "#C8CED5",
+        "line-opacity": 0.75,
         "line-width": [
           "interpolate",
           [
@@ -1867,7 +3004,8 @@
           4,
           20,
           20
-        ]
+        ],
+        "line-blur": 0
       }
     },
     {
@@ -1917,7 +3055,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#D7DDD9",
+        "line-color": "#C8CED5",
         "line-width": [
           "interpolate",
           [
@@ -1931,7 +3069,9 @@
           1.5,
           20,
           17
-        ]
+        ],
+        "line-opacity": 0.75,
+        "line-blur": 0
       }
     },
     {
@@ -1972,7 +3112,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#D7DDD9",
+        "line-color": "#C8CED5",
         "line-width": [
           "interpolate",
           [
@@ -1990,7 +3130,9 @@
           1.75,
           20,
           22
-        ]
+        ],
+        "line-opacity": 0.75,
+        "line-blur": 0
       }
     },
     {
@@ -2036,7 +3178,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#D7DDD9",
+        "line-color": "#C8CED5",
         "line-width": [
           "interpolate",
           [
@@ -2054,7 +3196,9 @@
           1.75,
           20,
           22
-        ]
+        ],
+        "line-opacity": 0.75,
+        "line-blur": 0
       }
     },
     {
@@ -2108,7 +3252,53 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-dasharray": [
           1,
           0.7
@@ -2126,7 +3316,9 @@
           1,
           20,
           10
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -2172,7 +3364,53 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -2190,7 +3428,9 @@
           2.5,
           20,
           11.5
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -2232,7 +3472,53 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -2248,7 +3534,9 @@
           2,
           20,
           7.5
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -2302,7 +3590,53 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -2320,7 +3654,9 @@
           2.5,
           20,
           11.5
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -2373,7 +3709,53 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -2389,7 +3771,9 @@
           2.5,
           20,
           18
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -2431,7 +3815,53 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -2447,7 +3877,9 @@
           0.5,
           20,
           13
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -2488,7 +3920,53 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -2504,7 +3982,9 @@
           1,
           20,
           18
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -2550,7 +4030,53 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -2566,7 +4092,9 @@
           1,
           20,
           18
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -2599,7 +4127,53 @@
         ]
       ],
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -2615,7 +4189,9 @@
           0.75,
           20,
           2
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -2648,7 +4224,7 @@
         ]
       ],
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": "#E3E6E9",
         "line-dasharray": [
           0.2,
           8
@@ -2668,7 +4244,9 @@
           3,
           20,
           8
-        ]
+        ],
+        "line-opacity": 0.5,
+        "line-blur": 0
       }
     },
     {
@@ -2701,7 +4279,53 @@
         ]
       ],
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -2717,7 +4341,9 @@
           0.75,
           20,
           2
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -2750,7 +4376,7 @@
         ]
       ],
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": "#E3E6E9",
         "line-dasharray": [
           0.2,
           8
@@ -2770,7 +4396,9 @@
           3,
           20,
           8
-        ]
+        ],
+        "line-opacity": 0.5,
+        "line-blur": 0
       }
     },
     {
@@ -2850,7 +4478,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#D7DDD9",
+        "line-color": "#C8CED5",
         "line-width": [
           "interpolate",
           [
@@ -2868,7 +4496,9 @@
           4,
           20,
           15
-        ]
+        ],
+        "line-opacity": 0.75,
+        "line-blur": 0
       }
     },
     {
@@ -2904,7 +4534,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#D7DDD9",
+        "line-color": "#C8CED5",
         "line-width": [
           "interpolate",
           [
@@ -2920,7 +4550,9 @@
           4,
           20,
           11
-        ]
+        ],
+        "line-opacity": 0.75,
+        "line-blur": 0
       }
     },
     {
@@ -2951,7 +4583,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#D7DDD9",
+        "line-color": "#C8CED5",
         "line-width": [
           "interpolate",
           [
@@ -2969,7 +4601,9 @@
           4,
           20,
           15
-        ]
+        ],
+        "line-opacity": 0.75,
+        "line-blur": 0
       }
     },
     {
@@ -3005,20 +4639,8 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#D7DDD9",
-        "line-opacity": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          12,
-          0,
-          12.5,
-          1
-        ],
+        "line-color": "#C8CED5",
+        "line-opacity": 0.75,
         "line-width": [
           "interpolate",
           [
@@ -3036,7 +4658,8 @@
           4,
           20,
           25
-        ]
+        ],
+        "line-blur": 0
       }
     },
     {
@@ -3081,7 +4704,7 @@
         ]
       ],
       "paint": {
-        "line-color": "#D7DDD9",
+        "line-color": "#C8CED5",
         "line-dasharray": [
           1,
           0
@@ -3099,7 +4722,9 @@
           1.5,
           20,
           18
-        ]
+        ],
+        "line-opacity": 0.75,
+        "line-blur": 0
       }
     },
     {
@@ -3135,7 +4760,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#D7DDD9",
+        "line-color": "#C8CED5",
         "line-width": [
           "interpolate",
           [
@@ -3149,7 +4774,9 @@
           1.5,
           20,
           17
-        ]
+        ],
+        "line-opacity": 0.75,
+        "line-blur": 0
       }
     },
     {
@@ -3185,7 +4812,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#D7DDD9",
+        "line-color": "#C8CED5",
         "line-width": [
           "interpolate",
           [
@@ -3203,7 +4830,9 @@
           1.75,
           20,
           22
-        ]
+        ],
+        "line-opacity": 0.75,
+        "line-blur": 0
       }
     },
     {
@@ -3242,7 +4871,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#D7DDD9",
+        "line-color": "#C8CED5",
         "line-width": [
           "interpolate",
           [
@@ -3260,7 +4889,9 @@
           1.75,
           20,
           22
-        ]
+        ],
+        "line-opacity": 0.75,
+        "line-blur": 0
       }
     },
     {
@@ -3305,7 +4936,53 @@
         ]
       ],
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-dasharray": [
           1,
           0.3
@@ -3323,7 +5000,9 @@
           0.5,
           20,
           10
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -3362,7 +5041,53 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -3380,7 +5105,9 @@
           2.5,
           20,
           11.5
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -3416,7 +5143,53 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -3432,7 +5205,9 @@
           2,
           20,
           7.5
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -3463,7 +5238,53 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -3481,7 +5302,9 @@
           2.5,
           20,
           11.5
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -3516,7 +5339,53 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -3532,7 +5401,9 @@
           2.5,
           20,
           18
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -3568,7 +5439,53 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -3584,7 +5501,9 @@
           0.5,
           20,
           10
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -3620,7 +5539,53 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -3636,7 +5601,9 @@
           1,
           20,
           18
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -3675,7 +5642,53 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -3691,7 +5704,9 @@
           1,
           20,
           18
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -3719,7 +5734,53 @@
         ]
       ],
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -3735,7 +5796,9 @@
           0.75,
           20,
           2
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -3763,7 +5826,7 @@
         ]
       ],
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": "#E3E6E9",
         "line-dasharray": [
           0.2,
           8
@@ -3783,7 +5846,9 @@
           3,
           20,
           8
-        ]
+        ],
+        "line-opacity": 0.5,
+        "line-blur": 0
       }
     },
     {
@@ -3811,7 +5876,53 @@
         ]
       ],
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "surface"
+            ],
+            "unpaved"
+          ],
+          "#B99C79",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "class"
+              ],
+              ""
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            "#98A5B1",
+            [
+              "secondary",
+              "tertiary"
+            ],
+            "#ABB5C0",
+            [
+              "path",
+              "pedestrian",
+              "pier",
+              "steps"
+            ],
+            "#CDD4DC",
+            [
+              "rail",
+              "transit"
+            ],
+            "#8B969F",
+            "#B6BEC8"
+          ]
+        ],
         "line-width": [
           "interpolate",
           [
@@ -3827,7 +5938,9 @@
           0.75,
           20,
           2
-        ]
+        ],
+        "line-opacity": 0.95,
+        "line-blur": 0
       }
     },
     {
@@ -3855,7 +5968,7 @@
         ]
       ],
       "paint": {
-        "line-color": "#FFFFFF",
+        "line-color": "#E3E6E9",
         "line-dasharray": [
           0.2,
           8
@@ -3875,7 +5988,9 @@
           3,
           20,
           8
-        ]
+        ],
+        "line-opacity": 0.5,
+        "line-blur": 0
       }
     },
     {
@@ -3886,20 +6001,1422 @@
       "minzoom": 13,
       "maxzoom": 14,
       "paint": {
-        "fill-color": "#DADDD5",
-        "fill-outline-color": [
-          "interpolate",
+        "fill-color": [
+          "let",
+          "family",
           [
-            "linear"
+            "let",
+            "material_slots",
+            [
+              "case",
+              [
+                "==",
+                [
+                  "step",
+                  [
+                    "-",
+                    [
+                      "max",
+                      [
+                        "+",
+                        [
+                          "min",
+                          237,
+                          [
+                            "case",
+                            [
+                              ">",
+                              [
+                                "to-number",
+                                [
+                                  "get",
+                                  "render_min_height"
+                                ],
+                                0
+                              ],
+                              0
+                            ],
+                            [
+                              "to-number",
+                              [
+                                "get",
+                                "render_min_height"
+                              ],
+                              0
+                            ],
+                            [
+                              "case",
+                              [
+                                ">",
+                                [
+                                  "to-number",
+                                  [
+                                    "get",
+                                    "min_height"
+                                  ],
+                                  0
+                                ],
+                                0
+                              ],
+                              [
+                                "to-number",
+                                [
+                                  "get",
+                                  "min_height"
+                                ],
+                                0
+                              ],
+                              0
+                            ]
+                          ]
+                        ],
+                        3
+                      ],
+                      [
+                        "min",
+                        240,
+                        [
+                          "case",
+                          [
+                            ">",
+                            [
+                              "to-number",
+                              [
+                                "get",
+                                "render_height"
+                              ],
+                              0
+                            ],
+                            0
+                          ],
+                          [
+                            "to-number",
+                            [
+                              "get",
+                              "render_height"
+                            ],
+                            0
+                          ],
+                          [
+                            "case",
+                            [
+                              ">",
+                              [
+                                "to-number",
+                                [
+                                  "get",
+                                  "height"
+                                ],
+                                0
+                              ],
+                              0
+                            ],
+                            [
+                              "to-number",
+                              [
+                                "get",
+                                "height"
+                              ],
+                              0
+                            ],
+                            [
+                              "case",
+                              [
+                                ">",
+                                [
+                                  "to-number",
+                                  [
+                                    "get",
+                                    "building:levels"
+                                  ],
+                                  0
+                                ],
+                                0
+                              ],
+                              [
+                                "*",
+                                [
+                                  "to-number",
+                                  [
+                                    "get",
+                                    "building:levels"
+                                  ],
+                                  0
+                                ],
+                                3.1
+                              ],
+                              8
+                            ]
+                          ]
+                        ]
+                      ]
+                    ],
+                    [
+                      "min",
+                      237,
+                      [
+                        "case",
+                        [
+                          ">",
+                          [
+                            "to-number",
+                            [
+                              "get",
+                              "render_min_height"
+                            ],
+                            0
+                          ],
+                          0
+                        ],
+                        [
+                          "to-number",
+                          [
+                            "get",
+                            "render_min_height"
+                          ],
+                          0
+                        ],
+                        [
+                          "case",
+                          [
+                            ">",
+                            [
+                              "to-number",
+                              [
+                                "get",
+                                "min_height"
+                              ],
+                              0
+                            ],
+                            0
+                          ],
+                          [
+                            "to-number",
+                            [
+                              "get",
+                              "min_height"
+                            ],
+                            0
+                          ],
+                          0
+                        ]
+                      ]
+                    ]
+                  ],
+                  "low",
+                  12,
+                  "mid",
+                  45,
+                  "high"
+                ],
+                "high"
+              ],
+              [
+                "literal",
+                [
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  3,
+                  3,
+                  3,
+                  3,
+                  3,
+                  3,
+                  3,
+                  3,
+                  4,
+                  4,
+                  4,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1
+                ]
+              ],
+              [
+                "literal",
+                [
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  3,
+                  3,
+                  3,
+                  3,
+                  4,
+                  4,
+                  4,
+                  4
+                ]
+              ]
+            ],
+            [
+              "at",
+              [
+                "floor",
+                [
+                  "*",
+                  [
+                    "/",
+                    [
+                      "%",
+                      [
+                        "*",
+                        [
+                          "%",
+                          [
+                            "*",
+                            [
+                              "%",
+                              [
+                                "let",
+                                "building_id",
+                                [
+                                  "downcase",
+                                  [
+                                    "to-string",
+                                    [
+                                      "case",
+                                      [
+                                        "in",
+                                        [
+                                          "typeof",
+                                          [
+                                            "id"
+                                          ]
+                                        ],
+                                        [
+                                          "literal",
+                                          [
+                                            "number",
+                                            "string"
+                                          ]
+                                        ]
+                                      ],
+                                      [
+                                        "id"
+                                      ],
+                                      [
+                                        "coalesce",
+                                        [
+                                          "get",
+                                          "osm_id"
+                                        ],
+                                        [
+                                          "get",
+                                          "id"
+                                        ],
+                                        ""
+                                      ]
+                                    ]
+                                  ]
+                                ],
+                                [
+                                  "floor",
+                                  [
+                                    "abs",
+                                    [
+                                      "case",
+                                      [
+                                        "==",
+                                        [
+                                          "var",
+                                          "building_id"
+                                        ],
+                                        ""
+                                      ],
+                                      [
+                                        "+",
+                                        [
+                                          "*",
+                                          [
+                                            "max",
+                                            [
+                                              "+",
+                                              [
+                                                "min",
+                                                237,
+                                                [
+                                                  "case",
+                                                  [
+                                                    ">",
+                                                    [
+                                                      "to-number",
+                                                      [
+                                                        "get",
+                                                        "render_min_height"
+                                                      ],
+                                                      0
+                                                    ],
+                                                    0
+                                                  ],
+                                                  [
+                                                    "to-number",
+                                                    [
+                                                      "get",
+                                                      "render_min_height"
+                                                    ],
+                                                    0
+                                                  ],
+                                                  [
+                                                    "case",
+                                                    [
+                                                      ">",
+                                                      [
+                                                        "to-number",
+                                                        [
+                                                          "get",
+                                                          "min_height"
+                                                        ],
+                                                        0
+                                                      ],
+                                                      0
+                                                    ],
+                                                    [
+                                                      "to-number",
+                                                      [
+                                                        "get",
+                                                        "min_height"
+                                                      ],
+                                                      0
+                                                    ],
+                                                    0
+                                                  ]
+                                                ]
+                                              ],
+                                              3
+                                            ],
+                                            [
+                                              "min",
+                                              240,
+                                              [
+                                                "case",
+                                                [
+                                                  ">",
+                                                  [
+                                                    "to-number",
+                                                    [
+                                                      "get",
+                                                      "render_height"
+                                                    ],
+                                                    0
+                                                  ],
+                                                  0
+                                                ],
+                                                [
+                                                  "to-number",
+                                                  [
+                                                    "get",
+                                                    "render_height"
+                                                  ],
+                                                  0
+                                                ],
+                                                [
+                                                  "case",
+                                                  [
+                                                    ">",
+                                                    [
+                                                      "to-number",
+                                                      [
+                                                        "get",
+                                                        "height"
+                                                      ],
+                                                      0
+                                                    ],
+                                                    0
+                                                  ],
+                                                  [
+                                                    "to-number",
+                                                    [
+                                                      "get",
+                                                      "height"
+                                                    ],
+                                                    0
+                                                  ],
+                                                  [
+                                                    "case",
+                                                    [
+                                                      ">",
+                                                      [
+                                                        "to-number",
+                                                        [
+                                                          "get",
+                                                          "building:levels"
+                                                        ],
+                                                        0
+                                                      ],
+                                                      0
+                                                    ],
+                                                    [
+                                                      "*",
+                                                      [
+                                                        "to-number",
+                                                        [
+                                                          "get",
+                                                          "building:levels"
+                                                        ],
+                                                        0
+                                                      ],
+                                                      3.1
+                                                    ],
+                                                    8
+                                                  ]
+                                                ]
+                                              ]
+                                            ]
+                                          ],
+                                          17
+                                        ],
+                                        [
+                                          "*",
+                                          [
+                                            "min",
+                                            237,
+                                            [
+                                              "case",
+                                              [
+                                                ">",
+                                                [
+                                                  "to-number",
+                                                  [
+                                                    "get",
+                                                    "render_min_height"
+                                                  ],
+                                                  0
+                                                ],
+                                                0
+                                              ],
+                                              [
+                                                "to-number",
+                                                [
+                                                  "get",
+                                                  "render_min_height"
+                                                ],
+                                                0
+                                              ],
+                                              [
+                                                "case",
+                                                [
+                                                  ">",
+                                                  [
+                                                    "to-number",
+                                                    [
+                                                      "get",
+                                                      "min_height"
+                                                    ],
+                                                    0
+                                                  ],
+                                                  0
+                                                ],
+                                                [
+                                                  "to-number",
+                                                  [
+                                                    "get",
+                                                    "min_height"
+                                                  ],
+                                                  0
+                                                ],
+                                                0
+                                              ]
+                                            ]
+                                          ],
+                                          7
+                                        ],
+                                        [
+                                          "*",
+                                          [
+                                            "length",
+                                            [
+                                              "to-string",
+                                              [
+                                                "coalesce",
+                                                [
+                                                  "get",
+                                                  "building"
+                                                ],
+                                                [
+                                                  "get",
+                                                  "class"
+                                                ],
+                                                ""
+                                              ]
+                                            ]
+                                          ],
+                                          13
+                                        ]
+                                      ],
+                                      [
+                                        "to-number",
+                                        [
+                                          "var",
+                                          "building_id"
+                                        ],
+                                        [
+                                          "+",
+                                          [
+                                            "*",
+                                            [
+                                              "+",
+                                              [
+                                                "index-of",
+                                                [
+                                                  "slice",
+                                                  [
+                                                    "slice",
+                                                    [
+                                                      "var",
+                                                      "building_id"
+                                                    ],
+                                                    -6
+                                                  ],
+                                                  0,
+                                                  1
+                                                ],
+                                                "0123456789abcdefghijklmnopqrstuvwxyz/_-"
+                                              ],
+                                              1
+                                            ],
+                                            1
+                                          ],
+                                          [
+                                            "*",
+                                            [
+                                              "+",
+                                              [
+                                                "index-of",
+                                                [
+                                                  "slice",
+                                                  [
+                                                    "slice",
+                                                    [
+                                                      "var",
+                                                      "building_id"
+                                                    ],
+                                                    -6
+                                                  ],
+                                                  1,
+                                                  2
+                                                ],
+                                                "0123456789abcdefghijklmnopqrstuvwxyz/_-"
+                                              ],
+                                              1
+                                            ],
+                                            37
+                                          ],
+                                          [
+                                            "*",
+                                            [
+                                              "+",
+                                              [
+                                                "index-of",
+                                                [
+                                                  "slice",
+                                                  [
+                                                    "slice",
+                                                    [
+                                                      "var",
+                                                      "building_id"
+                                                    ],
+                                                    -6
+                                                  ],
+                                                  2,
+                                                  3
+                                                ],
+                                                "0123456789abcdefghijklmnopqrstuvwxyz/_-"
+                                              ],
+                                              1
+                                            ],
+                                            101
+                                          ],
+                                          [
+                                            "*",
+                                            [
+                                              "+",
+                                              [
+                                                "index-of",
+                                                [
+                                                  "slice",
+                                                  [
+                                                    "slice",
+                                                    [
+                                                      "var",
+                                                      "building_id"
+                                                    ],
+                                                    -6
+                                                  ],
+                                                  3,
+                                                  4
+                                                ],
+                                                "0123456789abcdefghijklmnopqrstuvwxyz/_-"
+                                              ],
+                                              1
+                                            ],
+                                            251
+                                          ],
+                                          [
+                                            "*",
+                                            [
+                                              "+",
+                                              [
+                                                "index-of",
+                                                [
+                                                  "slice",
+                                                  [
+                                                    "slice",
+                                                    [
+                                                      "var",
+                                                      "building_id"
+                                                    ],
+                                                    -6
+                                                  ],
+                                                  4,
+                                                  5
+                                                ],
+                                                "0123456789abcdefghijklmnopqrstuvwxyz/_-"
+                                              ],
+                                              1
+                                            ],
+                                            509
+                                          ],
+                                          [
+                                            "*",
+                                            [
+                                              "+",
+                                              [
+                                                "index-of",
+                                                [
+                                                  "slice",
+                                                  [
+                                                    "slice",
+                                                    [
+                                                      "var",
+                                                      "building_id"
+                                                    ],
+                                                    -6
+                                                  ],
+                                                  5,
+                                                  6
+                                                ],
+                                                "0123456789abcdefghijklmnopqrstuvwxyz/_-"
+                                              ],
+                                              1
+                                            ],
+                                            1021
+                                          ]
+                                        ]
+                                      ]
+                                    ]
+                                  ]
+                                ]
+                              ],
+                              1000003
+                            ],
+                            48271
+                          ],
+                          2147483647
+                        ],
+                        48271
+                      ],
+                      2147483647
+                    ],
+                    2147483647
+                  ],
+                  [
+                    "length",
+                    [
+                      "var",
+                      "material_slots"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "var",
+                "material_slots"
+              ]
+            ]
           ],
           [
-            "zoom"
-          ],
-          13,
-          "hsla(35,6%,79%,0.32)",
-          14,
-          "hsl(35,6%,79%)"
-        ]
+            "to-color",
+            [
+              "match",
+              [
+                "%",
+                [
+                  "let",
+                  "building_id",
+                  [
+                    "downcase",
+                    [
+                      "to-string",
+                      [
+                        "case",
+                        [
+                          "in",
+                          [
+                            "typeof",
+                            [
+                              "id"
+                            ]
+                          ],
+                          [
+                            "literal",
+                            [
+                              "number",
+                              "string"
+                            ]
+                          ]
+                        ],
+                        [
+                          "id"
+                        ],
+                        [
+                          "coalesce",
+                          [
+                            "get",
+                            "osm_id"
+                          ],
+                          [
+                            "get",
+                            "id"
+                          ],
+                          ""
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    "floor",
+                    [
+                      "abs",
+                      [
+                        "case",
+                        [
+                          "==",
+                          [
+                            "var",
+                            "building_id"
+                          ],
+                          ""
+                        ],
+                        [
+                          "+",
+                          [
+                            "*",
+                            [
+                              "max",
+                              [
+                                "+",
+                                [
+                                  "min",
+                                  237,
+                                  [
+                                    "case",
+                                    [
+                                      ">",
+                                      [
+                                        "to-number",
+                                        [
+                                          "get",
+                                          "render_min_height"
+                                        ],
+                                        0
+                                      ],
+                                      0
+                                    ],
+                                    [
+                                      "to-number",
+                                      [
+                                        "get",
+                                        "render_min_height"
+                                      ],
+                                      0
+                                    ],
+                                    [
+                                      "case",
+                                      [
+                                        ">",
+                                        [
+                                          "to-number",
+                                          [
+                                            "get",
+                                            "min_height"
+                                          ],
+                                          0
+                                        ],
+                                        0
+                                      ],
+                                      [
+                                        "to-number",
+                                        [
+                                          "get",
+                                          "min_height"
+                                        ],
+                                        0
+                                      ],
+                                      0
+                                    ]
+                                  ]
+                                ],
+                                3
+                              ],
+                              [
+                                "min",
+                                240,
+                                [
+                                  "case",
+                                  [
+                                    ">",
+                                    [
+                                      "to-number",
+                                      [
+                                        "get",
+                                        "render_height"
+                                      ],
+                                      0
+                                    ],
+                                    0
+                                  ],
+                                  [
+                                    "to-number",
+                                    [
+                                      "get",
+                                      "render_height"
+                                    ],
+                                    0
+                                  ],
+                                  [
+                                    "case",
+                                    [
+                                      ">",
+                                      [
+                                        "to-number",
+                                        [
+                                          "get",
+                                          "height"
+                                        ],
+                                        0
+                                      ],
+                                      0
+                                    ],
+                                    [
+                                      "to-number",
+                                      [
+                                        "get",
+                                        "height"
+                                      ],
+                                      0
+                                    ],
+                                    [
+                                      "case",
+                                      [
+                                        ">",
+                                        [
+                                          "to-number",
+                                          [
+                                            "get",
+                                            "building:levels"
+                                          ],
+                                          0
+                                        ],
+                                        0
+                                      ],
+                                      [
+                                        "*",
+                                        [
+                                          "to-number",
+                                          [
+                                            "get",
+                                            "building:levels"
+                                          ],
+                                          0
+                                        ],
+                                        3.1
+                                      ],
+                                      8
+                                    ]
+                                  ]
+                                ]
+                              ]
+                            ],
+                            17
+                          ],
+                          [
+                            "*",
+                            [
+                              "min",
+                              237,
+                              [
+                                "case",
+                                [
+                                  ">",
+                                  [
+                                    "to-number",
+                                    [
+                                      "get",
+                                      "render_min_height"
+                                    ],
+                                    0
+                                  ],
+                                  0
+                                ],
+                                [
+                                  "to-number",
+                                  [
+                                    "get",
+                                    "render_min_height"
+                                  ],
+                                  0
+                                ],
+                                [
+                                  "case",
+                                  [
+                                    ">",
+                                    [
+                                      "to-number",
+                                      [
+                                        "get",
+                                        "min_height"
+                                      ],
+                                      0
+                                    ],
+                                    0
+                                  ],
+                                  [
+                                    "to-number",
+                                    [
+                                      "get",
+                                      "min_height"
+                                    ],
+                                    0
+                                  ],
+                                  0
+                                ]
+                              ]
+                            ],
+                            7
+                          ],
+                          [
+                            "*",
+                            [
+                              "length",
+                              [
+                                "to-string",
+                                [
+                                  "coalesce",
+                                  [
+                                    "get",
+                                    "building"
+                                  ],
+                                  [
+                                    "get",
+                                    "class"
+                                  ],
+                                  ""
+                                ]
+                              ]
+                            ],
+                            13
+                          ]
+                        ],
+                        [
+                          "to-number",
+                          [
+                            "var",
+                            "building_id"
+                          ],
+                          [
+                            "+",
+                            [
+                              "*",
+                              [
+                                "+",
+                                [
+                                  "index-of",
+                                  [
+                                    "slice",
+                                    [
+                                      "slice",
+                                      [
+                                        "var",
+                                        "building_id"
+                                      ],
+                                      -6
+                                    ],
+                                    0,
+                                    1
+                                  ],
+                                  "0123456789abcdefghijklmnopqrstuvwxyz/_-"
+                                ],
+                                1
+                              ],
+                              1
+                            ],
+                            [
+                              "*",
+                              [
+                                "+",
+                                [
+                                  "index-of",
+                                  [
+                                    "slice",
+                                    [
+                                      "slice",
+                                      [
+                                        "var",
+                                        "building_id"
+                                      ],
+                                      -6
+                                    ],
+                                    1,
+                                    2
+                                  ],
+                                  "0123456789abcdefghijklmnopqrstuvwxyz/_-"
+                                ],
+                                1
+                              ],
+                              37
+                            ],
+                            [
+                              "*",
+                              [
+                                "+",
+                                [
+                                  "index-of",
+                                  [
+                                    "slice",
+                                    [
+                                      "slice",
+                                      [
+                                        "var",
+                                        "building_id"
+                                      ],
+                                      -6
+                                    ],
+                                    2,
+                                    3
+                                  ],
+                                  "0123456789abcdefghijklmnopqrstuvwxyz/_-"
+                                ],
+                                1
+                              ],
+                              101
+                            ],
+                            [
+                              "*",
+                              [
+                                "+",
+                                [
+                                  "index-of",
+                                  [
+                                    "slice",
+                                    [
+                                      "slice",
+                                      [
+                                        "var",
+                                        "building_id"
+                                      ],
+                                      -6
+                                    ],
+                                    3,
+                                    4
+                                  ],
+                                  "0123456789abcdefghijklmnopqrstuvwxyz/_-"
+                                ],
+                                1
+                              ],
+                              251
+                            ],
+                            [
+                              "*",
+                              [
+                                "+",
+                                [
+                                  "index-of",
+                                  [
+                                    "slice",
+                                    [
+                                      "slice",
+                                      [
+                                        "var",
+                                        "building_id"
+                                      ],
+                                      -6
+                                    ],
+                                    4,
+                                    5
+                                  ],
+                                  "0123456789abcdefghijklmnopqrstuvwxyz/_-"
+                                ],
+                                1
+                              ],
+                              509
+                            ],
+                            [
+                              "*",
+                              [
+                                "+",
+                                [
+                                  "index-of",
+                                  [
+                                    "slice",
+                                    [
+                                      "slice",
+                                      [
+                                        "var",
+                                        "building_id"
+                                      ],
+                                      -6
+                                    ],
+                                    5,
+                                    6
+                                  ],
+                                  "0123456789abcdefghijklmnopqrstuvwxyz/_-"
+                                ],
+                                1
+                              ],
+                              1021
+                            ]
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ],
+                3
+              ],
+              0,
+              [
+                "at",
+                [
+                  "var",
+                  "family"
+                ],
+                [
+                  "literal",
+                  [
+                    "#b9c2cc",
+                    "#8899a9",
+                    "#8aa3b8",
+                    "#88a9a2",
+                    "#aba8ba",
+                    "#bab4ab"
+                  ]
+                ]
+              ],
+              1,
+              [
+                "at",
+                [
+                  "var",
+                  "family"
+                ],
+                [
+                  "literal",
+                  [
+                    "#bfc8d2",
+                    "#8e9faf",
+                    "#90a9be",
+                    "#8eafa8",
+                    "#b1aec0",
+                    "#c0bab1"
+                  ]
+                ]
+              ],
+              [
+                "at",
+                [
+                  "var",
+                  "family"
+                ],
+                [
+                  "literal",
+                  [
+                    "#c5ced8",
+                    "#94a5b5",
+                    "#96afc4",
+                    "#94b5ae",
+                    "#b7b4c6",
+                    "#c6c0b7"
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
+        "fill-outline-color": "#9CAAB4"
       }
     },
     {
@@ -3913,7 +7430,1421 @@
           "get",
           "render_min_height"
         ],
-        "fill-extrusion-color": "#DADDD5",
+        "fill-extrusion-color": [
+          "let",
+          "family",
+          [
+            "let",
+            "material_slots",
+            [
+              "case",
+              [
+                "==",
+                [
+                  "step",
+                  [
+                    "-",
+                    [
+                      "max",
+                      [
+                        "+",
+                        [
+                          "min",
+                          237,
+                          [
+                            "case",
+                            [
+                              ">",
+                              [
+                                "to-number",
+                                [
+                                  "get",
+                                  "render_min_height"
+                                ],
+                                0
+                              ],
+                              0
+                            ],
+                            [
+                              "to-number",
+                              [
+                                "get",
+                                "render_min_height"
+                              ],
+                              0
+                            ],
+                            [
+                              "case",
+                              [
+                                ">",
+                                [
+                                  "to-number",
+                                  [
+                                    "get",
+                                    "min_height"
+                                  ],
+                                  0
+                                ],
+                                0
+                              ],
+                              [
+                                "to-number",
+                                [
+                                  "get",
+                                  "min_height"
+                                ],
+                                0
+                              ],
+                              0
+                            ]
+                          ]
+                        ],
+                        3
+                      ],
+                      [
+                        "min",
+                        240,
+                        [
+                          "case",
+                          [
+                            ">",
+                            [
+                              "to-number",
+                              [
+                                "get",
+                                "render_height"
+                              ],
+                              0
+                            ],
+                            0
+                          ],
+                          [
+                            "to-number",
+                            [
+                              "get",
+                              "render_height"
+                            ],
+                            0
+                          ],
+                          [
+                            "case",
+                            [
+                              ">",
+                              [
+                                "to-number",
+                                [
+                                  "get",
+                                  "height"
+                                ],
+                                0
+                              ],
+                              0
+                            ],
+                            [
+                              "to-number",
+                              [
+                                "get",
+                                "height"
+                              ],
+                              0
+                            ],
+                            [
+                              "case",
+                              [
+                                ">",
+                                [
+                                  "to-number",
+                                  [
+                                    "get",
+                                    "building:levels"
+                                  ],
+                                  0
+                                ],
+                                0
+                              ],
+                              [
+                                "*",
+                                [
+                                  "to-number",
+                                  [
+                                    "get",
+                                    "building:levels"
+                                  ],
+                                  0
+                                ],
+                                3.1
+                              ],
+                              8
+                            ]
+                          ]
+                        ]
+                      ]
+                    ],
+                    [
+                      "min",
+                      237,
+                      [
+                        "case",
+                        [
+                          ">",
+                          [
+                            "to-number",
+                            [
+                              "get",
+                              "render_min_height"
+                            ],
+                            0
+                          ],
+                          0
+                        ],
+                        [
+                          "to-number",
+                          [
+                            "get",
+                            "render_min_height"
+                          ],
+                          0
+                        ],
+                        [
+                          "case",
+                          [
+                            ">",
+                            [
+                              "to-number",
+                              [
+                                "get",
+                                "min_height"
+                              ],
+                              0
+                            ],
+                            0
+                          ],
+                          [
+                            "to-number",
+                            [
+                              "get",
+                              "min_height"
+                            ],
+                            0
+                          ],
+                          0
+                        ]
+                      ]
+                    ]
+                  ],
+                  "low",
+                  12,
+                  "mid",
+                  45,
+                  "high"
+                ],
+                "high"
+              ],
+              [
+                "literal",
+                [
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  3,
+                  3,
+                  3,
+                  3,
+                  3,
+                  3,
+                  3,
+                  3,
+                  4,
+                  4,
+                  4,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1
+                ]
+              ],
+              [
+                "literal",
+                [
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  2,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  5,
+                  3,
+                  3,
+                  3,
+                  3,
+                  4,
+                  4,
+                  4,
+                  4
+                ]
+              ]
+            ],
+            [
+              "at",
+              [
+                "floor",
+                [
+                  "*",
+                  [
+                    "/",
+                    [
+                      "%",
+                      [
+                        "*",
+                        [
+                          "%",
+                          [
+                            "*",
+                            [
+                              "%",
+                              [
+                                "let",
+                                "building_id",
+                                [
+                                  "downcase",
+                                  [
+                                    "to-string",
+                                    [
+                                      "case",
+                                      [
+                                        "in",
+                                        [
+                                          "typeof",
+                                          [
+                                            "id"
+                                          ]
+                                        ],
+                                        [
+                                          "literal",
+                                          [
+                                            "number",
+                                            "string"
+                                          ]
+                                        ]
+                                      ],
+                                      [
+                                        "id"
+                                      ],
+                                      [
+                                        "coalesce",
+                                        [
+                                          "get",
+                                          "osm_id"
+                                        ],
+                                        [
+                                          "get",
+                                          "id"
+                                        ],
+                                        ""
+                                      ]
+                                    ]
+                                  ]
+                                ],
+                                [
+                                  "floor",
+                                  [
+                                    "abs",
+                                    [
+                                      "case",
+                                      [
+                                        "==",
+                                        [
+                                          "var",
+                                          "building_id"
+                                        ],
+                                        ""
+                                      ],
+                                      [
+                                        "+",
+                                        [
+                                          "*",
+                                          [
+                                            "max",
+                                            [
+                                              "+",
+                                              [
+                                                "min",
+                                                237,
+                                                [
+                                                  "case",
+                                                  [
+                                                    ">",
+                                                    [
+                                                      "to-number",
+                                                      [
+                                                        "get",
+                                                        "render_min_height"
+                                                      ],
+                                                      0
+                                                    ],
+                                                    0
+                                                  ],
+                                                  [
+                                                    "to-number",
+                                                    [
+                                                      "get",
+                                                      "render_min_height"
+                                                    ],
+                                                    0
+                                                  ],
+                                                  [
+                                                    "case",
+                                                    [
+                                                      ">",
+                                                      [
+                                                        "to-number",
+                                                        [
+                                                          "get",
+                                                          "min_height"
+                                                        ],
+                                                        0
+                                                      ],
+                                                      0
+                                                    ],
+                                                    [
+                                                      "to-number",
+                                                      [
+                                                        "get",
+                                                        "min_height"
+                                                      ],
+                                                      0
+                                                    ],
+                                                    0
+                                                  ]
+                                                ]
+                                              ],
+                                              3
+                                            ],
+                                            [
+                                              "min",
+                                              240,
+                                              [
+                                                "case",
+                                                [
+                                                  ">",
+                                                  [
+                                                    "to-number",
+                                                    [
+                                                      "get",
+                                                      "render_height"
+                                                    ],
+                                                    0
+                                                  ],
+                                                  0
+                                                ],
+                                                [
+                                                  "to-number",
+                                                  [
+                                                    "get",
+                                                    "render_height"
+                                                  ],
+                                                  0
+                                                ],
+                                                [
+                                                  "case",
+                                                  [
+                                                    ">",
+                                                    [
+                                                      "to-number",
+                                                      [
+                                                        "get",
+                                                        "height"
+                                                      ],
+                                                      0
+                                                    ],
+                                                    0
+                                                  ],
+                                                  [
+                                                    "to-number",
+                                                    [
+                                                      "get",
+                                                      "height"
+                                                    ],
+                                                    0
+                                                  ],
+                                                  [
+                                                    "case",
+                                                    [
+                                                      ">",
+                                                      [
+                                                        "to-number",
+                                                        [
+                                                          "get",
+                                                          "building:levels"
+                                                        ],
+                                                        0
+                                                      ],
+                                                      0
+                                                    ],
+                                                    [
+                                                      "*",
+                                                      [
+                                                        "to-number",
+                                                        [
+                                                          "get",
+                                                          "building:levels"
+                                                        ],
+                                                        0
+                                                      ],
+                                                      3.1
+                                                    ],
+                                                    8
+                                                  ]
+                                                ]
+                                              ]
+                                            ]
+                                          ],
+                                          17
+                                        ],
+                                        [
+                                          "*",
+                                          [
+                                            "min",
+                                            237,
+                                            [
+                                              "case",
+                                              [
+                                                ">",
+                                                [
+                                                  "to-number",
+                                                  [
+                                                    "get",
+                                                    "render_min_height"
+                                                  ],
+                                                  0
+                                                ],
+                                                0
+                                              ],
+                                              [
+                                                "to-number",
+                                                [
+                                                  "get",
+                                                  "render_min_height"
+                                                ],
+                                                0
+                                              ],
+                                              [
+                                                "case",
+                                                [
+                                                  ">",
+                                                  [
+                                                    "to-number",
+                                                    [
+                                                      "get",
+                                                      "min_height"
+                                                    ],
+                                                    0
+                                                  ],
+                                                  0
+                                                ],
+                                                [
+                                                  "to-number",
+                                                  [
+                                                    "get",
+                                                    "min_height"
+                                                  ],
+                                                  0
+                                                ],
+                                                0
+                                              ]
+                                            ]
+                                          ],
+                                          7
+                                        ],
+                                        [
+                                          "*",
+                                          [
+                                            "length",
+                                            [
+                                              "to-string",
+                                              [
+                                                "coalesce",
+                                                [
+                                                  "get",
+                                                  "building"
+                                                ],
+                                                [
+                                                  "get",
+                                                  "class"
+                                                ],
+                                                ""
+                                              ]
+                                            ]
+                                          ],
+                                          13
+                                        ]
+                                      ],
+                                      [
+                                        "to-number",
+                                        [
+                                          "var",
+                                          "building_id"
+                                        ],
+                                        [
+                                          "+",
+                                          [
+                                            "*",
+                                            [
+                                              "+",
+                                              [
+                                                "index-of",
+                                                [
+                                                  "slice",
+                                                  [
+                                                    "slice",
+                                                    [
+                                                      "var",
+                                                      "building_id"
+                                                    ],
+                                                    -6
+                                                  ],
+                                                  0,
+                                                  1
+                                                ],
+                                                "0123456789abcdefghijklmnopqrstuvwxyz/_-"
+                                              ],
+                                              1
+                                            ],
+                                            1
+                                          ],
+                                          [
+                                            "*",
+                                            [
+                                              "+",
+                                              [
+                                                "index-of",
+                                                [
+                                                  "slice",
+                                                  [
+                                                    "slice",
+                                                    [
+                                                      "var",
+                                                      "building_id"
+                                                    ],
+                                                    -6
+                                                  ],
+                                                  1,
+                                                  2
+                                                ],
+                                                "0123456789abcdefghijklmnopqrstuvwxyz/_-"
+                                              ],
+                                              1
+                                            ],
+                                            37
+                                          ],
+                                          [
+                                            "*",
+                                            [
+                                              "+",
+                                              [
+                                                "index-of",
+                                                [
+                                                  "slice",
+                                                  [
+                                                    "slice",
+                                                    [
+                                                      "var",
+                                                      "building_id"
+                                                    ],
+                                                    -6
+                                                  ],
+                                                  2,
+                                                  3
+                                                ],
+                                                "0123456789abcdefghijklmnopqrstuvwxyz/_-"
+                                              ],
+                                              1
+                                            ],
+                                            101
+                                          ],
+                                          [
+                                            "*",
+                                            [
+                                              "+",
+                                              [
+                                                "index-of",
+                                                [
+                                                  "slice",
+                                                  [
+                                                    "slice",
+                                                    [
+                                                      "var",
+                                                      "building_id"
+                                                    ],
+                                                    -6
+                                                  ],
+                                                  3,
+                                                  4
+                                                ],
+                                                "0123456789abcdefghijklmnopqrstuvwxyz/_-"
+                                              ],
+                                              1
+                                            ],
+                                            251
+                                          ],
+                                          [
+                                            "*",
+                                            [
+                                              "+",
+                                              [
+                                                "index-of",
+                                                [
+                                                  "slice",
+                                                  [
+                                                    "slice",
+                                                    [
+                                                      "var",
+                                                      "building_id"
+                                                    ],
+                                                    -6
+                                                  ],
+                                                  4,
+                                                  5
+                                                ],
+                                                "0123456789abcdefghijklmnopqrstuvwxyz/_-"
+                                              ],
+                                              1
+                                            ],
+                                            509
+                                          ],
+                                          [
+                                            "*",
+                                            [
+                                              "+",
+                                              [
+                                                "index-of",
+                                                [
+                                                  "slice",
+                                                  [
+                                                    "slice",
+                                                    [
+                                                      "var",
+                                                      "building_id"
+                                                    ],
+                                                    -6
+                                                  ],
+                                                  5,
+                                                  6
+                                                ],
+                                                "0123456789abcdefghijklmnopqrstuvwxyz/_-"
+                                              ],
+                                              1
+                                            ],
+                                            1021
+                                          ]
+                                        ]
+                                      ]
+                                    ]
+                                  ]
+                                ]
+                              ],
+                              1000003
+                            ],
+                            48271
+                          ],
+                          2147483647
+                        ],
+                        48271
+                      ],
+                      2147483647
+                    ],
+                    2147483647
+                  ],
+                  [
+                    "length",
+                    [
+                      "var",
+                      "material_slots"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "var",
+                "material_slots"
+              ]
+            ]
+          ],
+          [
+            "to-color",
+            [
+              "match",
+              [
+                "%",
+                [
+                  "let",
+                  "building_id",
+                  [
+                    "downcase",
+                    [
+                      "to-string",
+                      [
+                        "case",
+                        [
+                          "in",
+                          [
+                            "typeof",
+                            [
+                              "id"
+                            ]
+                          ],
+                          [
+                            "literal",
+                            [
+                              "number",
+                              "string"
+                            ]
+                          ]
+                        ],
+                        [
+                          "id"
+                        ],
+                        [
+                          "coalesce",
+                          [
+                            "get",
+                            "osm_id"
+                          ],
+                          [
+                            "get",
+                            "id"
+                          ],
+                          ""
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    "floor",
+                    [
+                      "abs",
+                      [
+                        "case",
+                        [
+                          "==",
+                          [
+                            "var",
+                            "building_id"
+                          ],
+                          ""
+                        ],
+                        [
+                          "+",
+                          [
+                            "*",
+                            [
+                              "max",
+                              [
+                                "+",
+                                [
+                                  "min",
+                                  237,
+                                  [
+                                    "case",
+                                    [
+                                      ">",
+                                      [
+                                        "to-number",
+                                        [
+                                          "get",
+                                          "render_min_height"
+                                        ],
+                                        0
+                                      ],
+                                      0
+                                    ],
+                                    [
+                                      "to-number",
+                                      [
+                                        "get",
+                                        "render_min_height"
+                                      ],
+                                      0
+                                    ],
+                                    [
+                                      "case",
+                                      [
+                                        ">",
+                                        [
+                                          "to-number",
+                                          [
+                                            "get",
+                                            "min_height"
+                                          ],
+                                          0
+                                        ],
+                                        0
+                                      ],
+                                      [
+                                        "to-number",
+                                        [
+                                          "get",
+                                          "min_height"
+                                        ],
+                                        0
+                                      ],
+                                      0
+                                    ]
+                                  ]
+                                ],
+                                3
+                              ],
+                              [
+                                "min",
+                                240,
+                                [
+                                  "case",
+                                  [
+                                    ">",
+                                    [
+                                      "to-number",
+                                      [
+                                        "get",
+                                        "render_height"
+                                      ],
+                                      0
+                                    ],
+                                    0
+                                  ],
+                                  [
+                                    "to-number",
+                                    [
+                                      "get",
+                                      "render_height"
+                                    ],
+                                    0
+                                  ],
+                                  [
+                                    "case",
+                                    [
+                                      ">",
+                                      [
+                                        "to-number",
+                                        [
+                                          "get",
+                                          "height"
+                                        ],
+                                        0
+                                      ],
+                                      0
+                                    ],
+                                    [
+                                      "to-number",
+                                      [
+                                        "get",
+                                        "height"
+                                      ],
+                                      0
+                                    ],
+                                    [
+                                      "case",
+                                      [
+                                        ">",
+                                        [
+                                          "to-number",
+                                          [
+                                            "get",
+                                            "building:levels"
+                                          ],
+                                          0
+                                        ],
+                                        0
+                                      ],
+                                      [
+                                        "*",
+                                        [
+                                          "to-number",
+                                          [
+                                            "get",
+                                            "building:levels"
+                                          ],
+                                          0
+                                        ],
+                                        3.1
+                                      ],
+                                      8
+                                    ]
+                                  ]
+                                ]
+                              ]
+                            ],
+                            17
+                          ],
+                          [
+                            "*",
+                            [
+                              "min",
+                              237,
+                              [
+                                "case",
+                                [
+                                  ">",
+                                  [
+                                    "to-number",
+                                    [
+                                      "get",
+                                      "render_min_height"
+                                    ],
+                                    0
+                                  ],
+                                  0
+                                ],
+                                [
+                                  "to-number",
+                                  [
+                                    "get",
+                                    "render_min_height"
+                                  ],
+                                  0
+                                ],
+                                [
+                                  "case",
+                                  [
+                                    ">",
+                                    [
+                                      "to-number",
+                                      [
+                                        "get",
+                                        "min_height"
+                                      ],
+                                      0
+                                    ],
+                                    0
+                                  ],
+                                  [
+                                    "to-number",
+                                    [
+                                      "get",
+                                      "min_height"
+                                    ],
+                                    0
+                                  ],
+                                  0
+                                ]
+                              ]
+                            ],
+                            7
+                          ],
+                          [
+                            "*",
+                            [
+                              "length",
+                              [
+                                "to-string",
+                                [
+                                  "coalesce",
+                                  [
+                                    "get",
+                                    "building"
+                                  ],
+                                  [
+                                    "get",
+                                    "class"
+                                  ],
+                                  ""
+                                ]
+                              ]
+                            ],
+                            13
+                          ]
+                        ],
+                        [
+                          "to-number",
+                          [
+                            "var",
+                            "building_id"
+                          ],
+                          [
+                            "+",
+                            [
+                              "*",
+                              [
+                                "+",
+                                [
+                                  "index-of",
+                                  [
+                                    "slice",
+                                    [
+                                      "slice",
+                                      [
+                                        "var",
+                                        "building_id"
+                                      ],
+                                      -6
+                                    ],
+                                    0,
+                                    1
+                                  ],
+                                  "0123456789abcdefghijklmnopqrstuvwxyz/_-"
+                                ],
+                                1
+                              ],
+                              1
+                            ],
+                            [
+                              "*",
+                              [
+                                "+",
+                                [
+                                  "index-of",
+                                  [
+                                    "slice",
+                                    [
+                                      "slice",
+                                      [
+                                        "var",
+                                        "building_id"
+                                      ],
+                                      -6
+                                    ],
+                                    1,
+                                    2
+                                  ],
+                                  "0123456789abcdefghijklmnopqrstuvwxyz/_-"
+                                ],
+                                1
+                              ],
+                              37
+                            ],
+                            [
+                              "*",
+                              [
+                                "+",
+                                [
+                                  "index-of",
+                                  [
+                                    "slice",
+                                    [
+                                      "slice",
+                                      [
+                                        "var",
+                                        "building_id"
+                                      ],
+                                      -6
+                                    ],
+                                    2,
+                                    3
+                                  ],
+                                  "0123456789abcdefghijklmnopqrstuvwxyz/_-"
+                                ],
+                                1
+                              ],
+                              101
+                            ],
+                            [
+                              "*",
+                              [
+                                "+",
+                                [
+                                  "index-of",
+                                  [
+                                    "slice",
+                                    [
+                                      "slice",
+                                      [
+                                        "var",
+                                        "building_id"
+                                      ],
+                                      -6
+                                    ],
+                                    3,
+                                    4
+                                  ],
+                                  "0123456789abcdefghijklmnopqrstuvwxyz/_-"
+                                ],
+                                1
+                              ],
+                              251
+                            ],
+                            [
+                              "*",
+                              [
+                                "+",
+                                [
+                                  "index-of",
+                                  [
+                                    "slice",
+                                    [
+                                      "slice",
+                                      [
+                                        "var",
+                                        "building_id"
+                                      ],
+                                      -6
+                                    ],
+                                    4,
+                                    5
+                                  ],
+                                  "0123456789abcdefghijklmnopqrstuvwxyz/_-"
+                                ],
+                                1
+                              ],
+                              509
+                            ],
+                            [
+                              "*",
+                              [
+                                "+",
+                                [
+                                  "index-of",
+                                  [
+                                    "slice",
+                                    [
+                                      "slice",
+                                      [
+                                        "var",
+                                        "building_id"
+                                      ],
+                                      -6
+                                    ],
+                                    5,
+                                    6
+                                  ],
+                                  "0123456789abcdefghijklmnopqrstuvwxyz/_-"
+                                ],
+                                1
+                              ],
+                              1021
+                            ]
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ],
+                3
+              ],
+              0,
+              [
+                "at",
+                [
+                  "var",
+                  "family"
+                ],
+                [
+                  "literal",
+                  [
+                    "#b9c2cc",
+                    "#8899a9",
+                    "#8aa3b8",
+                    "#88a9a2",
+                    "#aba8ba",
+                    "#bab4ab"
+                  ]
+                ]
+              ],
+              1,
+              [
+                "at",
+                [
+                  "var",
+                  "family"
+                ],
+                [
+                  "literal",
+                  [
+                    "#bfc8d2",
+                    "#8e9faf",
+                    "#90a9be",
+                    "#8eafa8",
+                    "#b1aec0",
+                    "#c0bab1"
+                  ]
+                ]
+              ],
+              [
+                "at",
+                [
+                  "var",
+                  "family"
+                ],
+                [
+                  "literal",
+                  [
+                    "#c5ced8",
+                    "#94a5b5",
+                    "#96afc4",
+                    "#94b5ae",
+                    "#b7b4c6",
+                    "#c6c0b7"
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ],
         "fill-extrusion-height": [
           "get",
           "render_height"
@@ -3970,7 +8901,7 @@
         ]
       ],
       "paint": {
-        "line-color": "hsl(0,0%,70%)",
+        "line-color": "#455867",
         "line-dasharray": [
           1,
           1
@@ -3988,7 +8919,8 @@
           1,
           11,
           2
-        ]
+        ],
+        "line-opacity": 0.25
       }
     },
     {
@@ -4035,20 +8967,8 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "hsl(248,1%,41%)",
-        "line-opacity": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          0,
-          0.4,
-          4,
-          1
-        ],
+        "line-color": "#455867",
+        "line-opacity": 0.25,
         "line-width": [
           "interpolate",
           [
@@ -4091,7 +9011,7 @@
         ]
       ],
       "paint": {
-        "line-color": "hsl(248,1%,41%)",
+        "line-color": "#455867",
         "line-dasharray": [
           1,
           2
@@ -4110,7 +9030,8 @@
           1.2,
           12,
           3
-        ]
+        ],
+        "line-opacity": 0.25
       }
     },
     {
@@ -4172,9 +9093,9 @@
         "text-size": 14
       },
       "paint": {
-        "text-color": "#53657B",
-        "text-halo-color": "rgba(255,255,255,0.7)",
-        "text-halo-width": 1.5
+        "text-color": "#367695",
+        "text-halo-color": "#DFE4E8",
+        "text-halo-width": 1
       }
     },
     {
@@ -4245,9 +9166,9 @@
         ]
       },
       "paint": {
-        "text-color": "#53657B",
-        "text-halo-color": "rgba(255,255,255,0.7)",
-        "text-halo-width": 1.5
+        "text-color": "#367695",
+        "text-halo-color": "#DFE4E8",
+        "text-halo-width": 1
       }
     },
     {
@@ -4308,9 +9229,9 @@
         "text-size": 14
       },
       "paint": {
-        "text-color": "#53657B",
-        "text-halo-color": "rgba(255,255,255,0.7)",
-        "text-halo-width": 1.5
+        "text-color": "#367695",
+        "text-halo-color": "#DFE4E8",
+        "text-halo-width": 1
       }
     },
     {
@@ -4404,9 +9325,9 @@
         "text-size": 12
       },
       "paint": {
-        "text-color": "#666",
+        "text-color": "#455867",
         "text-halo-blur": 0.5,
-        "text-halo-color": "#ffffff",
+        "text-halo-color": "#DFE4E8",
         "text-halo-width": 1
       }
     },
@@ -4509,9 +9430,9 @@
         "text-size": 12
       },
       "paint": {
-        "text-color": "#666",
+        "text-color": "#455867",
         "text-halo-blur": 0.5,
-        "text-halo-color": "#ffffff",
+        "text-halo-color": "#DFE4E8",
         "text-halo-width": 1
       }
     },
@@ -4614,9 +9535,9 @@
         "text-size": 12
       },
       "paint": {
-        "text-color": "#666",
+        "text-color": "#455867",
         "text-halo-blur": 0.5,
-        "text-halo-color": "#ffffff",
+        "text-halo-color": "#DFE4E8",
         "text-halo-width": 1
       }
     },
@@ -4690,9 +9611,9 @@
         "text-size": 12
       },
       "paint": {
-        "text-color": "#2e5a80",
+        "text-color": "#455867",
         "text-halo-blur": 0.5,
-        "text-halo-color": "#ffffff",
+        "text-halo-color": "#DFE4E8",
         "text-halo-width": 1
       }
     },
@@ -4761,9 +9682,9 @@
         ]
       },
       "paint": {
-        "text-color": "hsl(30,23%,62%)",
-        "text-halo-color": "#f8f4f0",
-        "text-halo-width": 0.5
+        "text-color": "#455867",
+        "text-halo-color": "#DFE4E8",
+        "text-halo-width": 1
       }
     },
     {
@@ -4852,9 +9773,10 @@
         ]
       },
       "paint": {
-        "text-color": "#666",
+        "text-color": "#455867",
         "text-halo-blur": 0.5,
-        "text-halo-width": 1
+        "text-halo-width": 1,
+        "text-halo-color": "#DFE4E8"
       }
     },
     {
@@ -4929,9 +9851,10 @@
         ]
       },
       "paint": {
-        "text-color": "#666",
+        "text-color": "#455867",
         "text-halo-blur": 0.5,
-        "text-halo-width": 1
+        "text-halo-width": 1,
+        "text-halo-color": "#DFE4E8"
       }
     },
     {
@@ -5011,7 +9934,11 @@
         "text-rotation-alignment": "viewport",
         "text-size": 10
       },
-      "paint": {}
+      "paint": {
+        "text-color": "#455867",
+        "text-halo-color": "#DFE4E8",
+        "text-halo-width": 1
+      }
     },
     {
       "id": "highway-shield-us-interstate",
@@ -5094,7 +10021,11 @@
         "text-rotation-alignment": "viewport",
         "text-size": 10
       },
-      "paint": {}
+      "paint": {
+        "text-color": "#455867",
+        "text-halo-color": "#DFE4E8",
+        "text-halo-width": 1
+      }
     },
     {
       "id": "road_shield_us",
@@ -5176,7 +10107,11 @@
         "text-rotation-alignment": "viewport",
         "text-size": 10
       },
-      "paint": {}
+      "paint": {
+        "text-color": "#455867",
+        "text-halo-color": "#DFE4E8",
+        "text-halo-width": 1
+      }
     },
     {
       "id": "airport",
@@ -5238,9 +10173,9 @@
         "text-size": 12
       },
       "paint": {
-        "text-color": "#53657B",
+        "text-color": "#455867",
         "text-halo-blur": 0.5,
-        "text-halo-color": "#ffffff",
+        "text-halo-color": "#DFE4E8",
         "text-halo-width": 1
       }
     },
@@ -5319,9 +10254,9 @@
         "text-transform": "uppercase"
       },
       "paint": {
-        "text-color": "#53657B",
+        "text-color": "#455867",
         "text-halo-blur": 1,
-        "text-halo-color": "#fff",
+        "text-halo-color": "#DFE4E8",
         "text-halo-width": 1
       }
     },
@@ -5403,9 +10338,9 @@
         ]
       },
       "paint": {
-        "text-color": "#53657B",
+        "text-color": "#455867",
         "text-halo-blur": 1,
-        "text-halo-color": "#fff",
+        "text-halo-color": "#DFE4E8",
         "text-halo-width": 1
       }
     },
@@ -5487,9 +10422,9 @@
         ]
       },
       "paint": {
-        "text-color": "#53657B",
+        "text-color": "#455867",
         "text-halo-blur": 1,
-        "text-halo-color": "#fff",
+        "text-halo-color": "#DFE4E8",
         "text-halo-width": 1
       }
     },
@@ -5560,9 +10495,9 @@
         "text-transform": "uppercase"
       },
       "paint": {
-        "text-color": "#53657B",
+        "text-color": "#455867",
         "text-halo-blur": 1,
-        "text-halo-color": "#fff",
+        "text-halo-color": "#DFE4E8",
         "text-halo-width": 1
       }
     },
@@ -5661,9 +10596,9 @@
         ]
       },
       "paint": {
-        "text-color": "#53657B",
+        "text-color": "#455867",
         "text-halo-blur": 1,
-        "text-halo-color": "#fff",
+        "text-halo-color": "#DFE4E8",
         "text-halo-width": 1
       }
     },
@@ -5762,9 +10697,9 @@
         ]
       },
       "paint": {
-        "text-color": "#53657B",
+        "text-color": "#455867",
         "text-halo-blur": 1,
-        "text-halo-color": "#fff",
+        "text-halo-color": "#DFE4E8",
         "text-halo-width": 1
       }
     },
@@ -5844,9 +10779,9 @@
         ]
       },
       "paint": {
-        "text-color": "#53657B",
+        "text-color": "#455867",
         "text-halo-blur": 1,
-        "text-halo-color": "#fff",
+        "text-halo-color": "#DFE4E8",
         "text-halo-width": 1
       }
     },
@@ -5925,9 +10860,9 @@
         ]
       },
       "paint": {
-        "text-color": "#53657B",
+        "text-color": "#455867",
         "text-halo-blur": 1,
-        "text-halo-color": "#fff",
+        "text-halo-color": "#DFE4E8",
         "text-halo-width": 1
       }
     },
@@ -6006,14 +10941,14 @@
         ]
       },
       "paint": {
-        "text-color": "#53657B",
+        "text-color": "#455867",
         "text-halo-blur": 1,
-        "text-halo-color": "#fff",
+        "text-halo-color": "#DFE4E8",
         "text-halo-width": 1
       }
     }
   ],
-  "name": "RunUB Day",
+  "name": "RunUB normal-day",
   "center": [
     106.9176,
     47.9189

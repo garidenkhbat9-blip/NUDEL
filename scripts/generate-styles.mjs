@@ -1,181 +1,32 @@
+import fs from 'node:fs/promises';
+import { styleEnvironment } from '../src/environment-style.ts';
+import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 
-import fs from "node:fs/promises";
-import path from "node:path";
-
-const BASE_URL =
-  "https://tiles.openfreemap.org/styles/liberty";
-
-const response = await fetch(BASE_URL);
-
-if (!response.ok) {
-  throw new Error(`Map style татахад алдаа: ${response.status}`);
-}
-
-const original = await response.json();
-
-const palettes = {
-  day: {
-    background: "#F5F5EE",
-    water: "#8BBFE8",
-    park: "#AEDFD5",
-    residential: "#EEECE7",
-    building: "#DADDD5",
-    road: "#FFFFFF",
-    roadBorder: "#D7DDD9",
-    text: "#53657B"
-  },
-
-  night: {
-  background: "#132033",
-  water: "#16354D",
-  park: "#1F3B43",
-  residential: "#1A2638",
-  building: "#263A57",
-  road: "#8FA4C8",
-  roadBorder: "#425C80",
-  text: "#DCE7F8"
-}
-};
-
-function absoluteUrl(value) {
-  if (typeof value !== "string") return value;
-
-  if (/^https?:\/\//i.test(value)) return value;
-
-  if (value.startsWith("mapbox://")) return value;
-
-  return new URL(
-    value,
-    "https://tiles.openfreemap.org/styles/liberty/"
-  ).href
-    .replace(/%7B/gi, "{")
-    .replace(/%7D/gi, "}");
-}
-
-function createStyle(theme) {
-  const colors = palettes[theme];
-  const style = structuredClone(original);
-
-  style.name = `RunUB ${theme === "day" ? "Day" : "Night"}`;
-  style.center = [106.9176, 47.9189];
-  style.zoom = 14;
-
-  // Keep externally hosted resources working
-  if (style.sprite) {
-    style.sprite = absoluteUrl(style.sprite);
+// Node 22.18+/24 runs the same erasable TS tokens as Vite. Pinned Liberty
+// topology preserves source definitions, filters, widths and layer ordering.
+// Regeneration is offline. Updating upstream topology is an explicit operation.
+const baseFile = new URL('./style-base.json', import.meta.url);
+if (process.argv.includes('--refresh-base')) {
+  const response = await fetch('https://tiles.openfreemap.org/styles/liberty');
+  if (!response.ok) throw new Error('Style fetch failed: ' + response.status);
+  const original = await response.json();
+  const absolute = value => typeof value === 'string' && !/^(https?:|mapbox:)/.test(value)
+    ? new URL(value, 'https://tiles.openfreemap.org/styles/liberty/').href.replace(/%7B/gi, '{').replace(/%7D/gi, '}') : value;
+  if (typeof original.sprite === 'string') original.sprite = absolute(original.sprite);
+  if (Array.isArray(original.sprite)) original.sprite = original.sprite.map(sprite => ({ ...sprite, url: absolute(sprite.url) }));
+  original.glyphs = absolute(original.glyphs);
+  for (const source of Object.values(original.sources)) {
+    if (source.url) source.url = absolute(source.url);
+    if (source.tiles) source.tiles = source.tiles.map(absolute);
   }
-
-  if (style.glyphs) {
-    style.glyphs = absoluteUrl(style.glyphs);
-  }
-
-  for (const source of Object.values(style.sources ?? {})) {
-    if (source.url) source.url = absoluteUrl(source.url);
-
-    if (Array.isArray(source.tiles)) {
-      source.tiles = source.tiles.map(absoluteUrl);
-    }
-  }
-
-  for (const layer of style.layers ?? []) {
-    const name = String(layer.id ?? "").toLowerCase();
-    const sourceLayer = String(
-      layer["source-layer"] ?? ""
-    ).toLowerCase();
-
-    const combined = `${name} ${sourceLayer}`;
-    const paint = layer.paint ?? {};
-    layer.paint = paint;
-
-    if (layer.type === "background") {
-      paint["background-color"] = colors.background;
-      continue;
-    }
-
-    if (
-      layer.type === "fill" &&
-      /water|ocean|lake|river/.test(combined)
-    ) {
-      paint["fill-color"] = colors.water;
-      continue;
-    }
-
-    if (
-      layer.type === "line" &&
-      /waterway|river|stream/.test(combined)
-    ) {
-      paint["line-color"] = colors.water;
-      continue;
-    }
-
-    if (
-      layer.type === "fill" &&
-      /park|grass|wood|forest|landcover|landuse/.test(combined)
-    ) {
-      paint["fill-color"] = colors.park;
-      continue;
-    }
-
-    if (
-      layer.type === "fill" &&
-      /residential/.test(combined)
-    ) {
-      paint["fill-color"] = colors.residential;
-      continue;
-    }
-
-    if (
-      layer.type === "fill" &&
-      /building/.test(combined)
-    ) {
-      paint["fill-color"] = colors.building;
-      continue;
-    }
-
-    if (
-      layer.type === "fill-extrusion" &&
-      /building/.test(combined)
-    ) {
-      paint["fill-extrusion-color"] = colors.building;
-      continue;
-    }
-
-    if (
-      layer.type === "line" &&
-      /road|highway|motorway|street|bridge|tunnel/.test(combined)
-    ) {
-      paint["line-color"] =
-        /casing|outline|border/.test(name)
-          ? colors.roadBorder
-          : colors.road;
-      continue;
-    }
-
-    if (
-      layer.type === "symbol" &&
-      /road|place|settlement|label|country|city/.test(combined) &&
-      paint["text-color"] !== undefined
-    ) {
-      paint["text-color"] = colors.text;
-    }
-  }
-
-  return style;
+  await fs.writeFile(baseFile, JSON.stringify(original, null, 2) + '\n');
 }
-
-const output = path.resolve("public/styles");
-await fs.mkdir(output, { recursive: true });
-
-for (const theme of ["day", "night"]) {
-  const style = createStyle(theme);
-
-  await fs.writeFile(
-    path.join(output, `${theme}.json`),
-    JSON.stringify(style, null, 2),
-    "utf8"
-  );
-
-  console.log(`RunUB ${theme} style created`);
+const original = JSON.parse(await fs.readFile(baseFile, 'utf8'));
+for (const phase of ['day', 'night']) {
+  const style = styleEnvironment(original, 'normal-' + phase);
+  const errors = validateStyleMin(style);
+  if (errors.length) throw new Error(errors.map(error => error.message).join('\n'));
+  const output = new URL('../public/styles/' + phase + '.json', import.meta.url);
+  await fs.writeFile(output, JSON.stringify(style, null, 2) + '\n');
+  console.log('Generated ' + phase + ' from shared environment tokens');
 }
-
-console.log("Done!");

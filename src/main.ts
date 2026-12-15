@@ -1,31 +1,24 @@
-import { setTheme } from "maplibre-landmarks";
+import { ENVIRONMENT_THEMES, autoPhase, type Phase, type EnvironmentKey } from "./environment-theme";
+import { environmentPaint } from "./environment-style";
+import { applyEnvironmentLighting } from "./environment-lighting";
+import { installCurrentLocation } from "./current-location";
+import { installTerritory } from "./territory-layer";
 import type {
   AllPaintProperties,
-  ExpressionSpecification,
-  FilterSpecification,
 } from "maplibre-gl";
 import {
   Map,
-  Marker,
   NavigationControl,
-  GeoJSONSource,
   setWorkerUrl,
 } from "maplibre-gl";
 
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./style.css";
-import { applyRunUBTrees } from "./runub-trees";
+import { applyRunUBTrees, releaseDetachedRunUBTrees } from "./runub-trees";
+import { buildingBaseExpression, buildingHeightExpression, buildingColorExpression, roofColorExpression, roofCapHeightExpression } from "./buildings/building-style";
 import { BuildingArchitectureLayer } from "./buildings/building-architecture";
-
-import {
-  latLngToCell,
-  cellToBoundary,
-  cellToLatLng,
-  gridDisk,
-} from "h3-js";
-
-import type { FeatureCollection, Polygon } from "geojson";
+import { roofOpacityExpression } from "./buildings/building-lod";
 
 setWorkerUrl(workerUrl);
 
@@ -33,91 +26,25 @@ setWorkerUrl(workerUrl);
 // 1. CONFIG
 // ---------------------------------------------------
 
-type VisualMode = "normal" | "neon";
 type TimeMode = "auto" | "day" | "night";
-type Phase = "day" | "night";
-type ThemeKey = `${VisualMode}-${Phase}`;
-type Territory = "owned" | "enemy" | "neutral";
-
+type ThemeKey = EnvironmentKey;
 const UB_CENTER: [number, number] = [106.9176, 47.9189];
+const INITIAL_3D_VIEW = { zoom: 16, pitch: 58, bearing: -15 };
 
 const STYLES: Record<Phase, string> = {
   day: "/styles/day.json",
   night: "/styles/night.json",
 };
 
-const THEMES = {
-  "normal-day": {
-    background: "#eef3f1",
-    road: "#ffffff",
-    roadGlow: "#d9e1e8",
-    building: "#d8c3a0",
-    park: "#cfe8d6",
-    water: "#9fd0ff",
-    label: "#4e6278",
-    sky: "#d9f0ff",
-    fog: "#f7fbff",
-  },
-  "normal-night": {
-    background: "#08111f",
-    road: "#b9d7ff",
-    roadGlow: "#5f88c7",
-    building: "#3a312c",
-    park: "#0f2e24",
-    water: "#0a2744",
-    label: "#d9e8ff",
-    sky: "#06101c",
-    fog: "#0a1220",
-  },
-  "neon-day": {
-    background: "#f4fbff",
-    road: "#9be7ff",
-    roadGlow: "#4bc8ff",
-    building: "#bca7ff",
-    park: "#a6f5c3",
-    water: "#7edcff",
-    label: "#2f4f76",
-    sky: "#dff7ff",
-    fog: "#eefcff",
-  },
-  "neon-night": {
-    background: "#050b16",
-    road: "#d3f3ff",
-    roadGlow: "#49cfff",
-    building: "#4a3659",
-    park: "#103828",
-    water: "#0b2f4f",
-    label: "#f2fbff",
-    sky: "#050a13",
-    fog: "#09111d",
-  },
-} as const;
-
 const storedChoice = <T extends string>(
   key: string,
   values: readonly T[],
   fallback: T
 ): T => {
-  const value = localStorage.getItem(key);
+  let value: string | null = null;
+  try { value = localStorage.getItem(key); } catch { /* Private browsing can deny storage. */ }
   return values.find((choice) => choice === value) ?? fallback;
 };
-
-const H3_RESOLUTION = 10;
-
-function getUlaanbaatarHour(): number {
-  const formatter = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Ulaanbaatar",
-    hour: "2-digit",
-    hourCycle: "h23",
-  });
-
-  return Number(formatter.format(new Date()));
-}
-
-function getAutoPhase(): Phase {
-  const hour = getUlaanbaatarHour();
-  return hour >= 7 && hour < 19 ? "day" : "night";
-}
 
 let visualMode = storedChoice("runub-visual", ["normal", "neon"] as const, "normal");
 let timeMode: TimeMode = storedChoice(
@@ -127,7 +54,7 @@ let timeMode: TimeMode = storedChoice(
 );
 
 function getEffectivePhase(): Phase {
-  return timeMode === "auto" ? getAutoPhase() : timeMode;
+  return timeMode === "auto" ? autoPhase() : timeMode;
 }
 
 function getThemeKey(): ThemeKey {
@@ -137,28 +64,7 @@ function getThemeKey(): ThemeKey {
 let phase = getEffectivePhase();
 let appliedThemeKey = getThemeKey();
 let show3D = true;
-let showHex = true;
 let architectureLayer: BuildingArchitectureLayer | undefined;
-
-const centerCell = latLngToCell(
-  UB_CENTER[1],
-  UB_CENTER[0],
-  H3_RESOLUTION
-);
-
-// A small demo area around Sukhbaatar Square.
-const cells = gridDisk(centerCell, 2);
-
-const territory = new globalThis.Map<string, Territory>();
-
-cells.forEach((cell, index) => {
-  territory.set(
-    cell,
-    index < 4 ? "owned" : index > cells.length - 4 ? "enemy" : "neutral"
-  );
-});
-
-let capturedCount = 0;
 
 // ---------------------------------------------------
 // 2. HTML
@@ -173,48 +79,42 @@ if (!app) {
 app.innerHTML = `
   <div id="map"></div>
 
-  <div class="toolbar">
-    <div class="brand">
-      <strong>Run<span>UB</span></strong>
-      <small>EXPLORE · RUN · CLAIM</small>
+  <button id="layers-toggle" class="floating-control layers-toggle" type="button"
+    aria-label="Layers" aria-expanded="false" aria-controls="layers-panel" title="Layers">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z M3 12l9 5 9-5 M3 16l9 5 9-5" /></svg>
+  </button>
+  <section id="layers-panel" class="layers-panel" aria-labelledby="layers-title" hidden>
+    <div class="layers-heading">
+      <h2 id="layers-title">Layers</h2>
+      <button id="layers-close" type="button" aria-label="Close layers" title="Close layers">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12 M6 18 18 6" /></svg>
+      </button>
     </div>
-
-    <div class="buttons">
-      <button id="toggle3d">3D: ON</button>
-      <button id="toggleHex">Hex: ON</button>
+    <div class="layer-setting">
+      <span class="setting-label">Map style</span>
       <div class="setting-group" role="group" aria-label="Visual style">
-        <span>Style</span>
         <button id="visual-normal" type="button">Normal</button>
         <button id="visual-neon" type="button">Neon</button>
       </div>
+    </div>
+    <div class="layer-setting">
+      <span class="setting-label">Time of day</span>
       <div class="setting-group" role="group" aria-label="Time of day">
-        <span>Time</span>
         <button id="time-auto" type="button">Auto</button>
         <button id="time-day" type="button">Day</button>
         <button id="time-night" type="button">Night</button>
       </div>
-      <button id="home">⌖ Center</button>
     </div>
-  </div>
-
-  <div class="game-panel">
-    <div class="game-panel-title">RUNUB TERRITORY</div>
-
-    <div class="stats">
-      <div>
-        <strong id="ownedCount">0</strong>
-        <small>My tiles</small>
-      </div>
-      <div>
-        <strong id="captureCount">0</strong>
-        <small>Captured</small>
-      </div>
+    <div class="layer-setting depth-setting">
+      <span class="setting-label">3D buildings</span>
+      <button id="toggle3d" type="button" aria-pressed="true">3D: ON</button>
     </div>
+  </section>
+  <button id="home" class="floating-control center-control" type="button" aria-label="Center on your location" title="Center on your location">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" /><path d="M12 2v4 M12 18v4 M2 12h4 M18 12h4" /></svg>
+  </button>
 
-    <p>Hexagon дээр дарж туршилтаар газар эзэл.</p>
-  </div>
-
-  <div id="status">Газрын зураг ачаалж байна...</div>
+  <div id="status" role="status">Газрын зураг ачаалж байна...</div>
 `;
 
 // ---------------------------------------------------
@@ -222,15 +122,41 @@ app.innerHTML = `
 // ---------------------------------------------------
 
 const mapInitializationStarted = performance.now();
-const map = new Map({
+export const map = new Map({
   container: "map",
   style: STYLES[phase],
   center: UB_CENTER,
-  zoom: 16,
-  pitch: 58,
-  bearing: -15,
+  ...INITIAL_3D_VIEW,
+  locale: { "AttributionControl.ToggleAttribution": "Газрын зургийн лиценз" },
+  attributionControl: {
+    compact: true,
+    customAttribution: '<a href="https://maplibre.org/" target="_blank" rel="noopener">MapLibre</a>',
+  },
   canvasContextAttributes: { antialias: true },
 });
+
+const attribution = map.getContainer().querySelector<HTMLDetailsElement>(".maplibregl-ctrl-attrib");
+if (attribution) {
+  // MapLibre opens the credits whenever it turns compact; start with only the "i".
+  let compact = false;
+  const updateCompact = () => {
+    const next = attribution.classList.contains("maplibregl-compact");
+    if (next && !compact && attribution.classList.contains("maplibregl-compact-show")) {
+      attribution.querySelector("summary")?.click();
+    }
+    compact = next;
+  };
+  const disclosure = new MutationObserver(updateCompact);
+  disclosure.observe(attribution, { attributes: true, attributeFilter: ["class"] });
+  updateCompact();
+  map.on("dragend", () => {
+    if (attribution.matches(".maplibregl-compact:not(.maplibregl-compact-show)")) attribution.open = false;
+  });
+  map.once("remove", () => disclosure.disconnect());
+}
+
+export function getBuildingStats() { return architectureLayer?.getStats(); }
+export function getBuildingSelection() { return architectureLayer?.getSelection() ?? []; }
 
 let firstBuildingTileRecorded = false;
 map.on("sourcedata", (event) => {
@@ -248,27 +174,26 @@ map.on("sourcedata", (event) => {
   }
 });
 
-map.addControl(new NavigationControl(), "bottom-right");
+map.addControl(new NavigationControl(), "top-right");
+
+// H3 territory from the app's `nudel.territory` message, drawn under roads and buildings.
+const territory = installTerritory(map, getThemeKey);
+
+// TEMPORARY boundary collector. In Vite dev, open /?tree-coordinates=1 and
+// click around a zone. Copy the latest complete array from DevTools Console
+// into scripts/build-runub-trees.py's "coordinates" field. Reload to reset.
+// Delete this block after collecting boundaries; it is disabled in production.
+if (import.meta.env.DEV && new URLSearchParams(window.location.search).has('tree-coordinates')) {
+  const coordinates: [number, number][] = [];
+  map.on('click', event => {
+    coordinates.push([Number(event.lngLat.lng.toFixed(7)), Number(event.lngLat.lat.toFixed(7))]);
+    console.info('[tree-zone coordinates]', JSON.stringify(coordinates));
+  });
+}
 
 // ---------------------------------------------------
 // 4. GAME STYLE 3D BUILDINGS
 // ---------------------------------------------------
-
-function removeBuildingLayers() {
-  const ids = [
-    "runub-building-shadow",
-    "runub-building-base",
-    "runub-building-tall",
-    "runub-building-outline",
-  ];
-
-  for (const id of ids) {
-    if (map.getLayer(id)) map.removeLayer(id);
-  }
-  if (map.getLayer("building-3d")) {
-    map.setLayoutProperty("building-3d", "visibility", "none");
-  }
-}
 
 function safePaint<K extends keyof AllPaintProperties>(
   layerId: string,
@@ -280,129 +205,42 @@ function safePaint<K extends keyof AllPaintProperties>(
   }
 }
 
-function buildingHeightExpression(): ExpressionSpecification {
-  return [
-    "coalesce",
-    ["feature-state", "runubHeight"],
-    ["to-number", ["get", "render_height"]],
-    ["to-number", ["get", "height"]],
-    ["*", ["to-number", ["get", "building:levels"]], 3.1],
-    8,
-  ];
-}
-
-function buildingHeightFilterExpression(): ExpressionSpecification {
-  return [
-    "coalesce",
-    ["to-number", ["get", "render_height"]],
-    ["to-number", ["get", "height"]],
-    ["*", ["to-number", ["get", "building:levels"]], 3.1],
-    8,
-  ];
-}
-
-function buildingOpacityExpression(): ExpressionSpecification {
-  return ["literal", 0.9];
-}
-
-function buildingColorExpression(key: ThemeKey): ExpressionSpecification {
-  const palettes: Record<ThemeKey, readonly [string, string, string, string, string]> = {
-    "normal-day": ["#e7dac4", "#cadbd9", "#d6c7e4", "#e7cfa6", "#c8d4cc"],
-    "normal-night": ["#536274", "#455c69", "#514762", "#74604a", "#45504d"],
-    "neon-day": ["#e4d9ff", "#b6ddea", "#c6b1ff", "#d4b1e2", "#a9d6cf"],
-    "neon-night": ["#52628f", "#426087", "#664d85", "#865896", "#355e62"],
-  };
-  const [home, apartment, commercial, civic, industrial] = palettes[key];
-
-  return [
-    "match",
-    ["coalesce", ["get", "building"], ["get", "class"]],
-    "house", home,
-    "detached", home,
-    "apartments", apartment,
-    "residential", apartment,
-    "housing", apartment,
-    "office", commercial,
-    "commercial", commercial,
-    "retail", commercial,
-    "service", commercial,
-    "civic", civic,
-    "public", civic,
-    "education", civic,
-    "religious", civic,
-    "government", civic,
-    "industrial", industrial,
-    "warehouse", industrial,
-    THEMES[key].building,
-  ];
-}
-
 function applyBasemapTheme() {
   const key = getThemeKey();
-  const theme = THEMES[key];
-  const neon = visualMode === "neon";
+  const theme = ENVIRONMENT_THEMES[key];
   const night = phase === "night";
-
   for (const layer of map.getStyle().layers ?? []) {
-    const id = layer.id.toLowerCase();
-    if (layer.type === "background" && id === "background") {
-      safePaint(layer.id, "background-color", theme.background);
-    } else if (layer.type === "fill") {
-      if (id === "runub-building-shadow") {
-        safePaint(layer.id, "fill-color", night ? "rgba(0, 0, 0, 0.28)" : "rgba(90, 70, 40, 0.18)");
-        safePaint(layer.id, "fill-opacity", night ? 0.5 : 0.35);
-      } else if (id.includes("park") || id.includes("landcover_wood") || id.includes("landcover_grass")) {
-        safePaint(layer.id, "fill-color", theme.park);
-      } else if (id.includes("water")) {
-        safePaint(layer.id, "fill-color", theme.water);
-      } else if (id === "building") {
-        safePaint(layer.id, "fill-color", theme.building);
-      }
-    } else if (layer.type === "line") {
-      if (id === "runub-building-outline") {
-        safePaint(layer.id, "line-color", neon ? theme.roadGlow : theme.label);
-        safePaint(layer.id, "line-opacity", neon ? 0.9 : 0.55);
-      } else if (id.startsWith("road_") || id.startsWith("road-")) {
-        const isCasing = id.includes("casing");
-        safePaint(layer.id, "line-color", isCasing ? theme.roadGlow : theme.road);
-        safePaint(layer.id, "line-opacity", isCasing && neon ? 0.9 : isCasing ? 0.45 : 1);
-        if (id.includes("major")) {
-          safePaint(layer.id, "line-blur", neon ? 0.6 : 0.15);
-        }
-      } else if (id.startsWith("waterway_")) {
-        safePaint(layer.id, "line-color", theme.water);
-      }
-    } else if (layer.type === "symbol" && layer.layout?.["text-field"] !== undefined) {
-      safePaint(layer.id, "text-color", theme.label);
+    for (const [property, value] of Object.entries(environmentPaint(layer, key))) {
+      map.setPaintProperty(layer.id, property as keyof AllPaintProperties, value as AllPaintProperties[keyof AllPaintProperties]);
     }
-
-    if (layer.type === "fill-extrusion" && id.startsWith("runub-building-")) {
-      safePaint(layer.id, "fill-extrusion-color", buildingColorExpression(key));
-      safePaint(layer.id, "fill-extrusion-opacity", buildingOpacityExpression());
+    if (layer.type === "fill-extrusion" && layer.id.startsWith("runub-building-")) {
+      safePaint(layer.id, "fill-extrusion-color", layer.id === "runub-building-roof"
+        ? roofColorExpression(key) : buildingColorExpression(key));
+      safePaint(layer.id, "fill-extrusion-opacity", layer.id === "runub-building-roof" ? roofOpacityExpression() : 1);
+      safePaint(layer.id, "fill-extrusion-vertical-gradient", layer.id !== "runub-building-roof" && !night);
     }
   }
-
-  map.setSky({
-    "sky-color": theme.sky,
-    "horizon-color": theme.fog,
-    "fog-color": theme.fog,
-    "fog-ground-blend": 0.5,
-    "horizon-fog-blend": 0.8,
-  });
-  map.setLight({
-    anchor: "viewport",
-    color: night ? "#8ecbff" : "#ffffff",
-    intensity: neon ? 0.55 : 0.35,
-    position: [1.15, 210, night ? 35 : 50],
-  });
+  safePaint("runub-building-shadow", "fill-color", theme.shadow);
+  safePaint("runub-building-shadow", "fill-opacity", night ? .45 : .35);
+  safePaint("runub-building-outline", "line-color", theme.buildingOutline ?? theme.ground.soil);
+  safePaint("runub-building-outline", "line-opacity", .12);
+  applyEnvironmentLighting(map, key);
   architectureLayer?.setPalette({ visualMode, phase });
-
+  territory.applyTheme();
+  document.documentElement.style.setProperty("--world-accent", theme.uiAccent);
   updateThemeControls();
 }
 
 function updateThemeControls() {
   document.documentElement.dataset.visualMode = visualMode;
   document.documentElement.dataset.timeMode = timeMode;
+  document.documentElement.dataset.phase = phase;
+  for (const mode of ["normal", "neon"]) {
+    document.querySelector(`#visual-${mode}`)?.setAttribute("aria-pressed", String(visualMode === mode));
+  }
+  for (const mode of ["auto", "day", "night"]) {
+    document.querySelector(`#time-${mode}`)?.setAttribute("aria-pressed", String(timeMode === mode));
+  }
   document.querySelector("#visual-normal")?.classList.toggle("active", visualMode === "normal");
   document.querySelector("#visual-neon")?.classList.toggle("active", visualMode === "neon");
   document.querySelector("#time-auto")?.classList.toggle("active", timeMode === "auto");
@@ -410,23 +248,20 @@ function updateThemeControls() {
   document.querySelector("#time-night")?.classList.toggle("active", timeMode === "night");
 }
 
-function addGameBuildings() {
+export function addGameBuildings() {
   if (!show3D) return;
   if (!map.getSource("openmaptiles")) return;
 
-  removeArchitectureLayer();
-  removeBuildingLayers();
-  const theme = THEMES[getThemeKey()];
-  const outlineColor = visualMode === "neon" ? theme.roadGlow : theme.label;
-  const shadowColor = phase === "night"
-    ? "rgba(0, 0, 0, 0.28)"
-    : "rgba(90, 70, 40, 0.18)";
+  // Idempotent setup: never tear down a healthy base to refresh decoration.
+  const theme = ENVIRONMENT_THEMES[getThemeKey()];
+  const outlineColor = theme.buildingOutline ?? theme.ground.soil;
+  const shadowColor = theme.shadow;
 
   const layers = map.getStyle().layers;
   const firstLabelLayer = layers.find((l) => l.type === "symbol");
 
   // 1. shadow
-  map.addLayer(
+  if (!map.getLayer("runub-building-shadow")) map.addLayer(
     {
       id: "runub-building-shadow",
       type: "fill",
@@ -442,94 +277,49 @@ function addGameBuildings() {
     firstLabelLayer?.id
   );
 
-  // 2. normal buildings
-  map.addLayer(
-    {
-      id: "runub-building-base",
-      type: "fill-extrusion",
-      source: "openmaptiles",
-      "source-layer": "building",
-      minzoom: 13,
-      layout: {
-        "fill-extrusion-rounded-corner-distance": 1.1,
-      },
-      filter: [
-        "<",
-        buildingHeightFilterExpression(),
-        20,
-      ] as FilterSpecification,
-      paint: {
-        "fill-extrusion-color": buildingColorExpression(getThemeKey()),
-        "fill-extrusion-height": [
-          "interpolate",
-          ["linear"],
-          ["zoom"],
-          13, ["*", buildingHeightExpression(), 0.35],
-          14, ["*", buildingHeightExpression(), 0.55],
-          15, ["*", buildingHeightExpression(), 0.78],
-          16, buildingHeightExpression(),
-        ] as ExpressionSpecification,
-        "fill-extrusion-base": [
-          "interpolate",
-          ["linear"],
-          ["zoom"],
-          13, 0,
-          14, ["*", ["coalesce", ["to-number", ["get", "render_min_height"]], ["to-number", ["get", "min_height"]], 0], 0.35],
-          15, ["*", ["coalesce", ["to-number", ["get", "render_min_height"]], ["to-number", ["get", "min_height"]], 0], 0.7],
-          16, ["coalesce", ["to-number", ["get", "render_min_height"]], ["to-number", ["get", "min_height"]], 0],
-        ] as ExpressionSpecification,
-        "fill-extrusion-opacity": buildingOpacityExpression(),
-        "fill-extrusion-vertical-gradient": true,
-      },
+  // One opaque, full-height source of truth at every zoom. Roof accents never
+  // replace or mutate these buildings, and no feature IDs are needed for visibility.
+  if (!map.getLayer("runub-building-base")) map.addLayer({
+    id: "runub-building-base",
+    type: "fill-extrusion",
+    source: "openmaptiles",
+    "source-layer": "building",
+    minzoom: 13,
+    paint: {
+      "fill-extrusion-color": buildingColorExpression(getThemeKey()),
+      "fill-extrusion-height": buildingHeightExpression(),
+      "fill-extrusion-base": buildingBaseExpression(),
+      "fill-extrusion-opacity": 1,
+      "fill-extrusion-vertical-gradient": true,
+      "fill-extrusion-height-transition": { duration: 0 },
+      "fill-extrusion-color-transition": { duration: 0 },
     },
-    firstLabelLayer?.id
-  );
+  }, firstLabelLayer?.id);
 
-  // 3. tall buildings
-  map.addLayer(
-    {
-      id: "runub-building-tall",
-      type: "fill-extrusion",
-      source: "openmaptiles",
-      "source-layer": "building",
-      minzoom: 13,
-      layout: {
-        "fill-extrusion-rounded-corner-distance": 1.2,
-      },
-      filter: [
-        ">=",
-        buildingHeightFilterExpression(),
-        20,
-      ] as FilterSpecification,
-      paint: {
-        "fill-extrusion-color": buildingColorExpression(getThemeKey()),
-        "fill-extrusion-height": [
-          "interpolate",
-          ["linear"],
-          ["zoom"],
-          13, ["*", buildingHeightExpression(), 0.35],
-          14, ["*", buildingHeightExpression(), 0.55],
-          15, ["*", buildingHeightExpression(), 0.78],
-          16, buildingHeightExpression(),
-        ] as ExpressionSpecification,
-        "fill-extrusion-base": [
-          "interpolate",
-          ["linear"],
-          ["zoom"],
-          13, 0,
-          14, ["*", ["coalesce", ["to-number", ["get", "render_min_height"]], ["to-number", ["get", "min_height"]], 0], 0.35],
-          15, ["*", ["coalesce", ["to-number", ["get", "render_min_height"]], ["to-number", ["get", "min_height"]], 0], 0.7],
-          16, ["coalesce", ["to-number", ["get", "render_min_height"]], ["to-number", ["get", "min_height"]], 0],
-        ] as ExpressionSpecification,
-        "fill-extrusion-opacity": buildingOpacityExpression(),
-        "fill-extrusion-vertical-gradient": true,
-      },
+  // One native, opaque 18 cm cap from the same source footprints. It adds roof
+  // tint without replacing the body, extra data downloads, or per-building meshes.
+  // The raised top avoids coplanar surfaces; holes and complex roofs stay native.
+  if (!map.getLayer("runub-building-roof")) map.addLayer({
+    id: "runub-building-roof",
+    type: "fill-extrusion",
+    source: "openmaptiles",
+    "source-layer": "building",
+    minzoom: 13,
+    paint: {
+      "fill-extrusion-color": roofColorExpression(getThemeKey()),
+      "fill-extrusion-base": buildingHeightExpression(),
+      "fill-extrusion-height": roofCapHeightExpression(),
+      "fill-extrusion-opacity": roofOpacityExpression(),
+      "fill-extrusion-opacity-transition": { duration: 0 },
+      "fill-extrusion-vertical-gradient": false,
+      "fill-extrusion-height-transition": { duration: 0 },
+      "fill-extrusion-base-transition": { duration: 0 },
+      "fill-extrusion-color-transition": { duration: 0 },
     },
-    firstLabelLayer?.id
-  );
+  }, firstLabelLayer?.id);
 
   // 4. outline
-  map.addLayer(
+  if (!map.getLayer("runub-building-outline")) map.addLayer(
     {
       id: "runub-building-outline",
       type: "line",
@@ -542,10 +332,10 @@ function addGameBuildings() {
           "interpolate",
           ["linear"],
           ["zoom"],
-          15, 0.5,
-          17, 1.2
+          15, 0.35,
+          17, 0.7
         ],
-        "line-opacity": visualMode === "neon" ? 0.9 : 0.55,
+        "line-opacity": visualMode === "neon" ? 0.38 : 0.25,
       },
     },
     firstLabelLayer?.id
@@ -563,15 +353,17 @@ function addArchitectureLayer() {
     .layers
     .find((styleLayer) => styleLayer.type === "symbol" && styleLayer.layout?.["text-field"])
     ?.id;
-  map.addLayer(layer, firstLabel);
-  architectureLayer = layer;
-}
-
-function removeArchitectureLayer() {
-  if (map.getLayer("runub-architecture")) {
-    map.removeLayer("runub-architecture");
+  try {
+    map.addLayer(layer, firstLabel);
+    architectureLayer = layer;
+  } catch (error) {
+    // Optional WebGL decoration must not abort the map's setup or touch bodies.
+    // Dispose resources even when onAdd failed partway through initialization.
+    if (map.getLayer("runub-architecture")) map.removeLayer("runub-architecture");
+    else layer.onRemove();
+    architectureLayer = undefined;
+    console.warn("[RunUB enhancements unavailable; native buildings preserved]", error);
   }
-  architectureLayer = undefined;
 }
 
 function setBuildingVisibility(visible: boolean) {
@@ -579,6 +371,7 @@ function setBuildingVisibility(visible: boolean) {
   for (const id of [
     "runub-building-shadow",
     "runub-building-base",
+    "runub-building-roof",
     "runub-building-tall",
     "runub-building-outline",
     "runub-architecture",
@@ -588,216 +381,35 @@ function setBuildingVisibility(visible: boolean) {
 }
 
 // ---------------------------------------------------
-// 5. H3 HEXAGON GEOJSON
-// ---------------------------------------------------
-
-function createHexGeoJSON(): FeatureCollection<Polygon> {
-  return {
-    type: "FeatureCollection",
-
-    features: cells.map((cell) => {
-      // H3 returns [latitude, longitude].
-      // GeoJSON requires [longitude, latitude].
-      const boundary = cellToBoundary(cell).map(
-        ([lat, lng]) => [lng, lat]
-      );
-
-      boundary.push([...boundary[0]]);
-
-      return {
-        type: "Feature" as const,
-        properties: {
-          cell,
-          owner: territory.get(cell) ?? "neutral",
-        },
-        geometry: {
-          type: "Polygon" as const,
-          coordinates: [boundary],
-        },
-      };
-    }),
-  };
-}
-
-function addHexagons() {
-  if (!showHex) return;
-
-  if (!map.getSource("runub-hex")) {
-    map.addSource("runub-hex", {
-      type: "geojson",
-      data: createHexGeoJSON(),
-    });
-  }
-
-  if (!map.getLayer("runub-hex-fill")) {
-    map.addLayer({
-      id: "runub-hex-fill",
-      type: "fill",
-      source: "runub-hex",
-      paint: {
-        "fill-color": [
-          "match",
-          ["get", "owner"],
-          "owned", "#30C9F4",
-          "enemy", "#FFB16A",
-          "#94A3B8",
-        ],
-        "fill-opacity": [
-          "match",
-          ["get", "owner"],
-          "owned", 0.42,
-          "enemy", 0.38,
-          0.08,
-        ],
-      },
-    });
-  }
-
-  if (!map.getLayer("runub-hex-outline")) {
-    map.addLayer({
-      id: "runub-hex-outline",
-      type: "line",
-      source: "runub-hex",
-      paint: {
-        "line-color": [
-          "match",
-          ["get", "owner"],
-          "owned", "#11BDFC",
-          "enemy", "#F5A35A",
-          phase === "day" ? "#8495A3" : "#5A789A",
-        ],
-        "line-width": [
-          "match",
-          ["get", "owner"],
-          "neutral", 1,
-          2.5,
-        ],
-        "line-opacity": 0.9,
-      },
-    });
-  }
-}
-
-function updateTerritories() {
-  const source = map.getSource("runub-hex") as
-    | GeoJSONSource
-    | undefined;
-
-  source?.setData(createHexGeoJSON());
-
-  const owned = [...territory.values()].filter(
-    (value) => value === "owned"
-  ).length;
-
-  const ownedElement = document.querySelector("#ownedCount");
-  const captureElement = document.querySelector("#captureCount");
-
-  if (ownedElement) ownedElement.textContent = String(owned);
-  if (captureElement) {
-    captureElement.textContent = String(capturedCount);
-  }
-}
-
-// ---------------------------------------------------
-// 6. PIXEL RUNNER
-// ---------------------------------------------------
-
-const runnerElement = document.createElement("div");
-runnerElement.className = "pixel-runner";
-
-runnerElement.innerHTML = `
-  <div class="runner-label">YOU</div>
-
-  <svg
-    viewBox="0 0 32 38"
-    width="55"
-    height="65"
-    xmlns="http://www.w3.org/2000/svg"
-  >
-    <!-- hair -->
-    <rect x="10" y="3" width="13" height="5" fill="#293047"/>
-    <rect x="7" y="8" width="18" height="5" fill="#293047"/>
-
-    <!-- headband -->
-    <rect x="7" y="9" width="18" height="3" fill="#42D5FF"/>
-
-    <!-- face -->
-    <rect x="10" y="12" width="14" height="9" fill="#F5B989"/>
-    <rect x="20" y="15" width="2" height="2" fill="#19243C"/>
-
-    <!-- shirt -->
-    <rect x="10" y="21" width="13" height="8" fill="#339EED"/>
-    <rect x="13" y="22" width="7" height="3" fill="#F4FCFF"/>
-
-    <!-- arms -->
-    <rect x="5" y="23" width="6" height="4" fill="#F5B989"/>
-    <rect x="23" y="20" width="5" height="4" fill="#F5B989"/>
-
-    <!-- shorts -->
-    <rect x="12" y="29" width="11" height="4" fill="#263651"/>
-
-    <!-- legs -->
-    <rect x="8" y="32" width="7" height="4" fill="#263651"/>
-    <rect x="20" y="32" width="7" height="4" fill="#263651"/>
-
-    <!-- shoes -->
-    <rect x="5" y="35" width="10" height="3" fill="#E6FDFF"/>
-    <rect x="20" y="35" width="10" height="3" fill="#E6FDFF"/>
-  </svg>
-`;
-
-const runner = new Marker({
-  element: runnerElement,
-  anchor: "bottom",
-})
-  .setLngLat(UB_CENTER)
-  .addTo(map);
-
-// ---------------------------------------------------
-// 7. CAPTURE DEMO
-// ---------------------------------------------------
-
-map.on("click", "runub-hex-fill", (event) => {
-  const feature = event.features?.[0];
-  const cell = feature?.properties?.cell;
-
-  if (typeof cell !== "string") return;
-
-  const [lat, lng] = cellToLatLng(cell);
-
-  runner.setLngLat([lng, lat]);
-
-  if (territory.get(cell) !== "owned") {
-    territory.set(cell, "owned");
-    capturedCount++;
-    updateTerritories();
-  }
-
-  showStatus("Шинэ бүс эзэллээ! +XP");
-});
-
-map.on("mouseenter", "runub-hex-fill", () => {
-  map.getCanvas().style.cursor = "pointer";
-});
-
-map.on("mouseleave", "runub-hex-fill", () => {
-  map.getCanvas().style.cursor = "";
-});
-
-// ---------------------------------------------------
 // 8. STYLE LOAD / DAY-NIGHT
 // ---------------------------------------------------
 
+map.on("styledataloading", () => {
+  releaseDetachedRunUBTrees(map);
+  if (architectureLayer && !map.getLayer("runub-architecture")) {
+    architectureLayer.onRemove();
+    architectureLayer = undefined;
+  }
+});
+
 map.on("style.load", () => {
+  phase = getEffectivePhase();
+  appliedThemeKey = getThemeKey();
+  if (!map.getLayer("runub-architecture")) architectureLayer = undefined;
   cleanMapLayers();
+  applyEnvironmentLighting(map, appliedThemeKey);
   if (map.getLayer("building-3d")) {
     map.setLayoutProperty("building-3d", "visibility", "none");
   }
   if (show3D) addGameBuildings();
-  if (showHex) addHexagons();
-  updateTerritories();
   applyBasemapTheme();
   applyRunUBTrees(map, phase);
+  if (import.meta.env.DEV && new URLSearchParams(location.search).has('diagnostics')) {
+    void import('./dev-diagnostics').then(({ installDiagnostics }) => {
+      const existing = (window as unknown as { runubDiagnostics?: { apply(): void } }).runubDiagnostics;
+      if (existing) existing.apply(); else installDiagnostics(map, () => architectureLayer);
+    });
+  }
 });
 
 map.on("error", (event) => {
@@ -820,16 +432,48 @@ function showStatus(message: string) {
 
   statusTimeout = window.setTimeout(() => {
     status.style.display = "none";
+    statusTimeout = undefined;
   }, 2200);
 }
 
 map.once("load", () => {
-  showStatus("RunUB Game Map ажиллаж байна!");
+  // Only the loading message is still up; a timed message hides itself.
+  if (status && statusTimeout === undefined) status.style.display = "none";
 });
 
 // ---------------------------------------------------
 // 9. BUTTONS
 // ---------------------------------------------------
+
+const layersToggle = document.querySelector<HTMLButtonElement>("#layers-toggle")!;
+const layersPanel = document.querySelector<HTMLElement>("#layers-panel")!;
+const layersClose = document.querySelector<HTMLButtonElement>("#layers-close")!;
+
+function setLayersOpen(open: boolean, restoreFocus = false) {
+  layersPanel.hidden = !open;
+  layersToggle.setAttribute("aria-expanded", String(open));
+  if (open) layersClose.focus({ preventScroll: true });
+  else if (restoreFocus) layersToggle.focus({ preventScroll: true });
+}
+
+layersToggle.addEventListener("click", () => setLayersOpen(layersPanel.hidden === true));
+layersClose.addEventListener("click", () => setLayersOpen(false, true));
+document.addEventListener("pointerdown", (event) => {
+  if (!layersPanel.hidden && event.target instanceof Node
+    && !layersPanel.contains(event.target) && !layersToggle.contains(event.target)) {
+    setLayersOpen(false, layersPanel.contains(document.activeElement));
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !layersPanel.hidden) {
+    event.preventDefault();
+    setLayersOpen(false, true);
+  }
+});
+layersPanel.addEventListener("focusout", (event) => {
+  if (event.relatedTarget instanceof Node && !layersPanel.contains(event.relatedTarget)
+    && !layersToggle.contains(event.relatedTarget)) setLayersOpen(false);
+});
 
 document.querySelector("#toggle3d")?.addEventListener("click", () => {
   show3D = !show3D;
@@ -837,49 +481,21 @@ document.querySelector("#toggle3d")?.addEventListener("click", () => {
   const button = document.querySelector("#toggle3d");
   if (button) {
     button.textContent = show3D ? "3D: ON" : "3D: OFF";
+    button.setAttribute("aria-pressed", String(show3D));
   }
 
   if (show3D) {
     if (!map.getLayer("runub-building-base")) addGameBuildings();
     setBuildingVisibility(true);
+    architectureLayer?.refresh();
     applyBasemapTheme();
   } else {
     setBuildingVisibility(false);
   }
 });
 
-document.querySelector("#toggleHex")?.addEventListener("click", () => {
-  showHex = !showHex;
-
-  const button = document.querySelector("#toggleHex");
-  if (button) {
-    button.textContent = showHex ? "Hex: ON" : "Hex: OFF";
-  }
-
-  for (const id of ["runub-hex-fill", "runub-hex-outline"]) {
-    if (map.getLayer(id)) {
-      map.setLayoutProperty(
-        id,
-        "visibility",
-        showHex ? "visible" : "none"
-      );
-    }
-  }
-
-  if (showHex && !map.getLayer("runub-hex-fill")) {
-    addHexagons();
-  }
-});
-
-document.querySelector("#home")?.addEventListener("click", () => {
-  map.flyTo({
-    center: UB_CENTER,
-    zoom: 16.4,
-    pitch: 58,
-    bearing: -22,
-    essential: true,
-  });
-});
+document.querySelector("#home")?.addEventListener("click",
+  installCurrentLocation(map, showStatus, INITIAL_3D_VIEW, territory.setTerritory));
 
 document.querySelector("#visual-normal")?.addEventListener("click", () => {
   visualMode = "normal";
@@ -915,13 +531,12 @@ function applyTheme() {
   phase = nextPhase;
   appliedThemeKey = nextThemeKey;
 
-  if (phaseChanged) {
-    map.setStyle(STYLES[phase]);
+  // Change paint and lighting in place: preserve tiles, geometry, and trees.
+  if (!map.getLayer("runub-building-base") && !map.isStyleLoaded()) {
+    updateThemeControls();
     return;
   }
-
   applyBasemapTheme();
-  if (map.getLayer("runub-trees")) setTheme(map, phase);
 }
 
 function updateAutomaticEnvironment() {
@@ -945,6 +560,8 @@ function cleanMapLayers() {
     "bus",
     "railway",
     "road_shield",
+    "highway-shield",
+    "one_way_arrow",
     "housenumber",
     "transit",
   ];
@@ -958,6 +575,10 @@ function cleanMapLayers() {
 
   for (const layer of layers) {
     const id = (layer.id || "").toLowerCase();
+
+    if (/^label_(city|town|village)/.test(id)) {
+      map.setLayerZoomRange(layer.id, layer.minzoom ?? 0, 14);
+    }
 
     const shouldHide =
       hideKeywords.some((k) => id.includes(k)) &&

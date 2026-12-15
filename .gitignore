@@ -10,9 +10,13 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+.restore/
+test-results/
+playwright-report/
 *.local
 data/osm/*.osm.pbf
 scripts/.cache-osm-trees/
+__pycache__/
 
 # Editor directories and files
 .vscode/*
@@ -24,3 +28,5 @@ scripts/.cache-osm-trees/
 *.njsproj
 *.sln
 *.sw?
+
+.vercel
