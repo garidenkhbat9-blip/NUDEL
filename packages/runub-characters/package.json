@@ -1,0 +1,18 @@
+{
+  "name": "@nudel/runub-characters",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": { "types": "./src/index.d.mts", "import": "./src/index.mjs" },
+    "./renderer": { "types": "./src/renderer.d.mts", "import": "./src/renderer.mjs" },
+    "./export": { "types": "./src/export.d.mts", "import": "./src/export.mjs" },
+    "./catalog": { "types": "./src/catalog.d.mts", "import": "./src/catalog.mjs" },
+    "./catalog-client": { "types": "./src/catalog-client.d.mts", "import": "./src/catalog-client.mjs" },
+    "./catalog-renderer": { "types": "./src/catalog-renderer.d.mts", "import": "./src/catalog-renderer.mjs" }
+  },
+  "peerDependencies": { "three": "0.186.1" },
+  "peerDependenciesMeta": { "three": { "optional": true } },
+  "files": ["src", "provenance.json", "README.md"]
+}

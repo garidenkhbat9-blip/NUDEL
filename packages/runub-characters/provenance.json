@@ -1,0 +1,18 @@
+{
+  "source": "RunUB_Character_Lab/runub-character-lab",
+  "sourceThreeVersion": "0.180.0",
+  "extraction": "TypeScript type erasure only; no appearance or animation edits. No editor UI copied.",
+  "typescriptVersion": "6.0.3",
+  "files": {
+    "src/characters.ts": {
+      "sourceSha256": "161a025ca255b4420e610833b5e6f72a37325417ef385bc039f2bf815be389b4",
+      "outputSha256": "da55516ba7d46d6aa4c7fe04c1c5f8bfbce21bd93db7ca2664698326398dc81a",
+      "sourceBytes": 6673
+    },
+    "src/model.ts": {
+      "sourceSha256": "0e411034931e6e4c5eac627fc54c5ad59c4b9841a6df632210ac3c7be31c626a",
+      "outputSha256": "18c882c5ad6c0656f88c6b5d8d799eb85cd9503b91df87bd153b35684f93fa5b",
+      "sourceBytes": 22748
+    }
+  }
+}
