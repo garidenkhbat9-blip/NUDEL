@@ -317,6 +317,7 @@ select.field-input, .select-small { background-color: var(--surface-2); color: v
 .maplibregl-canvas-container.is-over-object .maplibregl-canvas { cursor: pointer; }
 .maplibregl-canvas-container.is-dragging .maplibregl-canvas { cursor: grabbing; }
 .maplibregl-canvas-container.is-over-handle .maplibregl-canvas { cursor: nwse-resize; }
+.maplibregl-canvas-container.is-over-rotate .maplibregl-canvas { cursor: grab; }
 
 /* ---------- inspector form ---------- */
 .object-head { display: flex; gap: 12px; align-items: flex-start; }
@@ -437,3 +438,8 @@ input[type="range"] { width: 100%; accent-color: var(--cyan); min-height: 28px; 
   .btn-small, .select-small, .field-input { min-height: 44px; }
   .icon-btn-small { width: 44px; height: 44px; }
 }
+
+/* Inspector: put the object where a hidden NUDEL building stood */
+.fit-box { display: grid; gap: 10px; }
+.fit-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.fit-actions .btn { flex: 1 1 auto; justify-content: center; }

@@ -247,7 +247,7 @@ async function startEditor() {
         highlight: (building) => world.highlightBuilding(building),
         hide: (b) => {
           state.hideBuilding(b);
-          toasts.show(`Барилга нуугдлаа (${metresFmt.format(b.height)} м). Одоо оронд нь өөрийн барилгаа тавина уу.`,
+          toasts.show(`Барилга нуугдлаа (${metresFmt.format(b.height)} м). Барилгаа тавиад сонгоод Inspector-ын «Барилгын оронд тавих» → «Яг тааруулах» дарна уу.`,
             { action: { label: "Буцаах", run: () => state.undo() } });
         },
       },

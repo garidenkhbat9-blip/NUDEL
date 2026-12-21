@@ -1,4 +1,5 @@
-import type { EditorState, ObjectPatch } from "../world/objects/editor-state";
+import { hiddenKey, type EditorState, type HiddenBuilding, type ObjectPatch } from "../world/objects/editor-state";
+import { fitToBuilding, type FitMode } from "../world/objects/fit-building";
 import { placedSize, resizeTo, type AssetMeta, type PlacedObject } from "../world/objects/model";
 import { fmt, h, icon } from "./dom";
 import type { RouteEditor } from "./route-editor";
@@ -42,6 +43,8 @@ export class Inspector {
   private renderedId: string | null = null;
   private inputs = new Map<NumberKey | "name" | "visible", HTMLInputElement>();
   private sizeText?: HTMLElement;
+  private fitBox?: HTMLElement;
+  private fitSignature = "";
 
   constructor(opts: {
     root: HTMLElement; empty: HTMLElement; state: EditorState;
@@ -114,6 +117,7 @@ export class Inspector {
         h("div", { class: "field-grid" }, ...group.fields.map((f) => this.numberField(f))),
       )),
       this.sizeSection(),
+      this.fitSection(),
       h("section", { class: "panel-section" },
         h("label", { class: "check-row", attrs: { for: "f-visible" } }, visible, h("span", { text: "Газрын зураг дээр харагдана" })),
       ),
@@ -127,7 +131,7 @@ export class Inspector {
         h("h3", { class: "section-title", id: "shortcuts-title", text: "Товчлол" }),
         h("dl", { class: "props" },
           ...[
-            ["Чирэх", "Зөөх"], ["Shift + чирэх", "Газраас дээш өргөх"], ["Цагаан бөмбөлөг", "Чирж томруулах"],
+            ["Чирэх", "Зөөх"], ["Shift + чирэх", "Газраас дээш өргөх"], ["Цагаан бөмбөлөг", "Чирж томруулах"], ["Ногоон бөмбөлөг", "Чирж эргүүлэх (Shift: 15°)"],
             ["+ / −", "10% томруулах"], ["Сум", "1 м зөөх (Shift: 10 м)"],
             ["PgUp / PgDn", "Газраас дээш ±1 м"], ["Q / E", "15° эргүүлэх"], ["Ctrl + D", "Хуулбарлах"],
             ["Delete", "Устгах"], ["Ctrl + Z", "Буцаах"], ["Esc", "Сонголт цуцлах"],
@@ -230,6 +234,57 @@ export class Inspector {
         h("span", { text: "Харьцааг хадгалах (нэгийг өөрчлөхөд бүгд хамт өснө)" })),
       h("div", { class: "field-grid" }, this.numberField(SCALE_FIELD)),
       this.sizeText!,
+    );
+  }
+
+  /** "Put it where the old building stood": fits the object to a hidden NUDEL building's footprint. */
+  private fitSection(): HTMLElement {
+    this.fitSignature = "";
+    this.fitBox = h("div", { class: "fit-box" });
+    return h("section", { class: "panel-section", attrs: { "aria-labelledby": "fit-title" } },
+      h("h3", { class: "section-title", id: "fit-title", text: "Барилгын оронд тавих" }),
+      this.fitBox);
+  }
+
+  private renderFit(object: PlacedObject): void {
+    const box = this.fitBox;
+    if (!box) return;
+    const usable = this.state.hiddenBuildings.filter((b) => b.footprint?.[0]?.length);
+    const ready = !!this.baseSizeOf(object.id);
+    const signature = `${usable.map(hiddenKey).join("|")}:${ready}`;
+    if (signature === this.fitSignature || box.contains(document.activeElement)) return;
+    this.fitSignature = signature;
+    if (!usable.length) {
+      box.replaceChildren(h("p", { class: "field-note", text: this.state.hiddenBuildings.length
+        ? "Нуусан барилгуудын хэлбэр хадгалагдаагүй байна (хуучин хувилбараар нуусан). «Объектууд» табаас харуулаад «Барилга солих»-оор дахин нууна уу."
+        : "Эхлээд дээд талын «Барилга солих» товчоор хуучин барилгаа нууна уу. Дараа нь энд нэг товчоор тааруулна." }));
+      return;
+    }
+    // Nearest hidden building first: usually the one this object is meant to replace.
+    const near = (b: HiddenBuilding) => Math.hypot((b.lng - object.lng) * Math.cos((object.lat * Math.PI) / 180), b.lat - object.lat);
+    const sorted = [...usable].sort((a, b) => near(a) - near(b));
+    const all = this.state.hiddenBuildings;
+    const select = h("select", { class: "field-input", id: "f-fit-building", attrs: { name: "fit-building" } },
+      ...sorted.map((b) => h("option", { attrs: { value: hiddenKey(b) }, text: `Барилга ${all.indexOf(b) + 1} · ${fmt.metres(b.height)} м өндөр` })));
+    const fit = (mode: FitMode) => {
+      const id = this.state.selectedId;
+      const base = id ? this.baseSizeOf(id) : undefined;
+      const building = usable.find((b) => hiddenKey(b) === select.value);
+      if (!id || !base || !building?.footprint) return;
+      const patch = fitToBuilding(base, { footprint: building.footprint, height: building.height }, mode);
+      if (patch) this.state.update(id, patch);
+    };
+    box.replaceChildren(
+      h("div", { class: "field" },
+        h("label", { class: "field-label", attrs: { for: "f-fit-building" }, text: "Хуучин барилга" }),
+        select),
+      h("div", { class: "fit-actions" },
+        h("button", { class: "btn btn-primary", type: "button", disabled: !ready,
+          on: { click: () => fit("exact") } }, h("span", { text: "Яг тааруулах" })),
+        h("button", { class: "btn btn-ghost", type: "button", disabled: !ready,
+          on: { click: () => fit("proportional") } }, h("span", { text: "Харьцаагаар багтаах" })),
+      ),
+      h("p", { class: "field-note", text: "Яг тааруулах: суурь, чиглэл, өргөн, урт, өндрийг хуучин барилгатай ижил болгоно (загварыг сунгана). Харьцаагаар багтаах: загварын хэлбэрийг хадгалж суурин дээр багтаана." }),
     );
   }
 
@@ -351,6 +406,7 @@ export class Inspector {
     }
     const visible = this.inputs.get("visible");
     if (visible) visible.checked = object.visible;
+    this.renderFit(object);
     const base = this.baseSizeOf(object.id);
     const size = base ? placedSize(base, object) : undefined;
     this.sizeInputs.forEach((input, axis) => {

@@ -44,7 +44,20 @@ export function installInteractions(map: MlMap, deps: Deps): () => void {
     ground: { lng: number; lat: number }; start: { lng: number; lat: number; altitude: number }; moved: boolean;
     /** Set when the resize handle was grabbed: scale follows the pointer's distance from the centre. */
     resize?: { cx: number; cy: number; startDist: number; scale: number };
+    /** Set when the rotate handle was grabbed: heading follows the pointer around the object. */
+    rotate?: { lng: number; lat: number; startAngle: number; heading: number };
   } = null;
+  /** Clockwise angle (degrees from east) from an object's base to the ground under a point. */
+  const groundAngle = (lng: number, lat: number, x: number, y: number) => {
+    const g = map.unproject([x, y]);
+    const east = (g.lng - lng) * Math.cos((lat * Math.PI) / 180);
+    const north = g.lat - lat;
+    return (Math.atan2(-north, east) * 180) / Math.PI;
+  };
+  const nearRotate = (x: number, y: number) => {
+    const rp = state.selectedId ? layer.rotateHandleScreen() : null;
+    return !!rp && Math.hypot(rp.x - x, rp.y - y) <= 16;
+  };
   const nearHandle = (x: number, y: number) => {
     const hp = state.selectedId ? layer.handleScreen() : null;
     return !!hp && Math.hypot(hp.x - x, hp.y - y) <= 16;
@@ -56,8 +69,9 @@ export function installInteractions(map: MlMap, deps: Deps): () => void {
     if (e.button !== 0 || !e.isPrimary) return;
     const p = local(e);
     if (deps.buildingTool.active()) { pressedOnObject = true; buildingDown = p; return; }
-    const onHandle = nearHandle(p.x, p.y);
-    const id = onHandle ? state.selectedId : layer.pick(p.x, p.y);
+    const onRotate = nearRotate(p.x, p.y);
+    const onHandle = !onRotate && nearHandle(p.x, p.y);
+    const id = onHandle || onRotate ? state.selectedId : layer.pick(p.x, p.y);
     pressedOnObject = !!id;
     if (!id) return;
     // Take the gesture from MapLibre: this listener runs in the capture phase, before its handlers.
@@ -69,6 +83,7 @@ export function installInteractions(map: MlMap, deps: Deps): () => void {
     drag = { id, pointerId: e.pointerId, startX: p.x, startY: p.y, ground: { lng: ground.lng, lat: ground.lat }, start: { lng: o.lng, lat: o.lat, altitude: o.altitude }, moved: false };
     const centre = onHandle ? layer.screenPosition(id) : null;
     if (centre) drag.resize = { cx: centre.x, cy: centre.y, startDist: Math.max(8, Math.hypot(p.x - centre.x, p.y - centre.y)), scale: o.scale };
+    if (onRotate) drag.rotate = { lng: o.lng, lat: o.lat, startAngle: groundAngle(o.lng, o.lat, p.x, p.y), heading: o.heading };
     container.setPointerCapture(e.pointerId);
     container.classList.add("is-dragging");
     map.dragPan.disable(); // touch input bypasses preventDefault on pointerdown
@@ -80,7 +95,12 @@ export function installInteractions(map: MlMap, deps: Deps): () => void {
       e.stopPropagation();
       if (!drag.moved && Math.hypot(p.x - drag.startX, p.y - drag.startY) < 3) return;
       drag.moved = true;
-      if (drag.resize) {
+      if (drag.rotate) {
+        const r = drag.rotate;
+        let heading = r.heading + groundAngle(r.lng, r.lat, p.x, p.y) - r.startAngle;
+        if (e.shiftKey) heading = Math.round(heading / 15) * 15; // Shift: 15° steps
+        state.preview(drag.id, { heading });
+      } else if (drag.resize) {
         const r = drag.resize;
         state.preview(drag.id, { scale: r.scale * (Math.hypot(p.x - r.cx, p.y - r.cy) / r.startDist) });
       } else if (e.shiftKey) {
@@ -101,9 +121,11 @@ export function installInteractions(map: MlMap, deps: Deps): () => void {
       return;
     }
     if (e.buttons === 0) {
-      const handle = nearHandle(p.x, p.y);
+      const rotate = nearRotate(p.x, p.y);
+      const handle = !rotate && nearHandle(p.x, p.y);
+      container.classList.toggle("is-over-rotate", rotate);
       container.classList.toggle("is-over-handle", handle);
-      container.classList.toggle("is-over-object", !handle && !!layer.pick(p.x, p.y));
+      container.classList.toggle("is-over-object", !rotate && !handle && !!layer.pick(p.x, p.y));
     }
   };
 

@@ -13,6 +13,7 @@ import { defaultModuleSettings, isModuleAsset, moduleById, type ModuleRuntime } 
 import type { AtmosphereMode } from "../modules/vendor/types/modules";
 
 const SELECT_COLOR = new Color("#4FD8EB");
+const ROTATE_COLOR = new Color("#70E4C4");
 const hitBox = new Box3();
 const hitCentre = new Vector3();
 const hitSize = new Vector3();
@@ -60,12 +61,17 @@ class ObjectsModule implements LayerModule {
   private readonly box = new Box3();
   private readonly boxHelper: Box3Helper;
   private readonly handle: Mesh;
+  /** Mint knob on the ring, in front of the object: drag it around to turn the object. */
+  private readonly rotateHandle: Mesh;
   private readonly cache: ModelCache;
   /** Origin of the last frame, to turn scene metres back into mercator for hit tests. */
   lastOrigin?: Origin;
   /** Scene position of the resize handle when one is shown. */
   readonly handlePosition = new Vector3();
   handleVisible = false;
+  /** Scene position of the rotate handle when one is shown. */
+  readonly rotatePosition = new Vector3();
+  rotateVisible = false;
 
   constructor(cache: ModelCache) {
     this.cache = cache;
@@ -79,8 +85,9 @@ class ObjectsModule implements LayerModule {
     this.boxHelper = new Box3Helper(this.box, SELECT_COLOR);
     Object.assign(this.boxHelper.material as LineBasicMaterial, { transparent: true, opacity: 0.85, depthTest: false });
     this.handle = new Mesh(new SphereGeometry(1, 16, 12), new MeshBasicMaterial({ ...overlay, color: 0xffffff }));
-    for (const o of [this.ring, this.stem, this.boxHelper, this.handle]) o.renderOrder = 10;
-    this.selection.add(this.ring, this.stem, this.boxHelper, this.handle);
+    this.rotateHandle = new Mesh(new SphereGeometry(1, 16, 12), new MeshBasicMaterial({ ...overlay, color: ROTATE_COLOR }));
+    for (const o of [this.ring, this.stem, this.boxHelper, this.handle, this.rotateHandle]) o.renderOrder = 10;
+    this.selection.add(this.ring, this.stem, this.boxHelper, this.handle, this.rotateHandle);
     this.selection.visible = false;
   }
 
@@ -153,7 +160,7 @@ class ObjectsModule implements LayerModule {
 
   private placeSelection(origin: Origin): void {
     const node = this.selectedId ? this.nodes.get(this.selectedId) : undefined;
-    if (!node?.size) { this.selection.visible = false; this.handleVisible = false; return; }
+    if (!node?.size) { this.selection.visible = false; this.handleVisible = false; this.rotateVisible = false; return; }
     const o = node.object;
     const [w, h, d] = node.size;
     const [pw, , pd] = placedSize(node.size, o);
@@ -184,6 +191,13 @@ class ObjectsModule implements LayerModule {
     this.handle.position.copy(this.handlePosition);
     this.handle.scale.setScalar(Math.max(0.6, radius * 0.035));
     this.handle.visible = this.handleVisible;
+    // Rotate handle on the ring where the object's front (+x) points; heading turns clockwise.
+    const turn = (o.heading * Math.PI) / 180;
+    this.rotateVisible = this.ring.visible && !this.routeEditing;
+    this.rotatePosition.set(x + Math.cos(turn) * radius, 0.05, z + Math.sin(turn) * radius);
+    this.rotateHandle.position.copy(this.rotatePosition);
+    this.rotateHandle.scale.setScalar(Math.max(0.6, radius * 0.06));
+    this.rotateHandle.visible = this.rotateVisible;
     this.selection.visible = true;
   }
 
@@ -311,6 +325,16 @@ export class ObjectsLayer extends ModuleLayer {
     const canvas = this.mapRef?.getCanvas();
     if (!o || !this.matrix || !canvas || !this.objects.handleVisible) return null;
     const p = this.objects.handlePosition;
+    const hit = projectPoint(this.matrix, [o.x + p.x * o.scale, o.y + p.z * o.scale, p.y * o.scale], canvas.clientWidth, canvas.clientHeight);
+    return hit ? { x: hit.x, y: hit.y } : null;
+  }
+
+  /** Screen position of the selected object's rotate handle, when shown. */
+  rotateHandleScreen(): { x: number; y: number } | null {
+    const o = this.objects.lastOrigin;
+    const canvas = this.mapRef?.getCanvas();
+    if (!o || !this.matrix || !canvas || !this.objects.rotateVisible) return null;
+    const p = this.objects.rotatePosition;
     const hit = projectPoint(this.matrix, [o.x + p.x * o.scale, o.y + p.z * o.scale, p.y * o.scale], canvas.clientWidth, canvas.clientHeight);
     return hit ? { x: hit.x, y: hit.y } : null;
   }
