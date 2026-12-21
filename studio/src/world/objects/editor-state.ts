@@ -1,3 +1,5 @@
+import type { Polygon } from "../building-pick";
+import { footprintKey } from "../building-mask";
 import { normalizeObject, offsetMetres, uniqueName, type AssetMeta, type PlacedObject } from "./model";
 
 export type ChangeReason = "objects" | "selection" | "preview";
@@ -5,8 +7,10 @@ export type ObjectPatch = Partial<Omit<PlacedObject, "id" | "assetId">>;
 
 /** A building of the NUDEL map hidden so something else can stand in its place. */
 export interface HiddenBuilding {
-  /** OpenFreeMap/OSM feature id. */
+  /** OpenFreeMap feature id. Shared by a whole group of same-height buildings, so not unique. */
   id: number;
+  /** This building's own footprint; drafts saved before it hide the whole map feature. */
+  footprint?: Polygon;
   /** Where it was, to list and find it again. */
   lng: number;
   lat: number;
@@ -19,6 +23,9 @@ export interface WorldDraft {
 }
 
 const HISTORY_LIMIT = 200;
+
+/** Tells hidden buildings apart: by footprint, since one map id covers a whole group. */
+export const hiddenKey = (b: HiddenBuilding): string => footprintKey(b.id, b.footprint);
 
 /**
  * The draft world being edited: placed objects, hidden map buildings, the selection and undo/redo.
@@ -142,13 +149,15 @@ export class EditorState {
   }
 
   hideBuilding(building: HiddenBuilding): void {
-    if (this.draft.hiddenBuildings.some((b) => b.id === building.id)) return;
+    const key = hiddenKey(building);
+    if (this.draft.hiddenBuildings.some((b) => hiddenKey(b) === key)) return;
     this.commit({ ...this.draft, hiddenBuildings: [...this.draft.hiddenBuildings, building] });
   }
 
-  showBuilding(id: number): void {
-    if (!this.draft.hiddenBuildings.some((b) => b.id === id)) return;
-    this.commit({ ...this.draft, hiddenBuildings: this.draft.hiddenBuildings.filter((b) => b.id !== id) });
+  /** Shows a hidden building again, by its key (see hiddenKey). */
+  showBuilding(key: string): void {
+    if (!this.draft.hiddenBuildings.some((b) => hiddenKey(b) === key)) return;
+    this.commit({ ...this.draft, hiddenBuildings: this.draft.hiddenBuildings.filter((b) => hiddenKey(b) !== key) });
   }
 
   showAllBuildings(): void {

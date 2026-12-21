@@ -21,7 +21,7 @@ interface Deps {
     active(): boolean;
     exit(): void;
     at(x: number, y: number): HiddenBuilding | null;
-    highlight(id: number | null): void;
+    highlight(building: HiddenBuilding | null): void;
     hide(building: HiddenBuilding): void;
   };
 }
@@ -97,7 +97,7 @@ export function installInteractions(map: MlMap, deps: Deps): () => void {
       return;
     }
     if (deps.buildingTool.active()) {
-      if (e.buttons === 0) deps.buildingTool.highlight(deps.buildingTool.at(p.x, p.y)?.id ?? null);
+      if (e.buttons === 0) deps.buildingTool.highlight(deps.buildingTool.at(p.x, p.y));
       return;
     }
     if (e.buttons === 0) {

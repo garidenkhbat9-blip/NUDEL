@@ -2,7 +2,7 @@ import "./styles/app.css";
 import { createWorldMap, type MapStatus } from "./world/map-view";
 import { autoPhase, type VisualMode } from "@nudel/map/environment-theme";
 import { effectivePhase, formatCoords, headingDegrees, themeKey, type TimeChoice } from "./world/view-state";
-import { EditorState } from "./world/objects/editor-state";
+import { EditorState, hiddenKey } from "./world/objects/editor-state";
 import { ModelCache } from "./world/objects/asset-loader";
 import { ObjectsLayer } from "./world/objects/objects-layer";
 import { IndexedDbStorage, MemoryStorage, debouncedSaver, type WorldStorage } from "./world/objects/storage";
@@ -193,7 +193,7 @@ async function startEditor() {
       h("button", { class: "btn-small", type: "button", text: "Олох", attrs: { "aria-label": `Барилга ${i + 1}-ийг газрын зураг дээр олох` },
         on: { click: () => world.current()?.flyTo({ center: [b.lng, b.lat], zoom: Math.max(17, world.current()!.getZoom()) }) } }),
       h("button", { class: "btn-small", type: "button", text: "Харуулах", attrs: { "aria-label": `Барилга ${i + 1}-ийг буцааж харуулах` },
-        on: { click: () => state.showBuilding(b.id) } }),
+        on: { click: () => state.showBuilding(hiddenKey(b)) } }),
     )));
   };
   $("#show-all-buildings").addEventListener("click", () => {
@@ -204,7 +204,7 @@ async function startEditor() {
 
   state.onChange((reason) => {
     layer.sync(state.objects, state.selectedId);
-    world.setHiddenBuildings(state.hiddenBuildings.map((b) => b.id));
+    world.setHiddenBuildings(state.hiddenBuildings);
     renderHidden();
     undo.disabled = !state.canUndo;
     redo.disabled = !state.canRedo;
@@ -244,7 +244,7 @@ async function startEditor() {
         active: () => buildingToolOn,
         exit: () => setBuildingTool(false),
         at: (x, y) => world.buildingAt(x, y),
-        highlight: (id) => world.highlightBuilding(id),
+        highlight: (building) => world.highlightBuilding(building),
         hide: (b) => {
           state.hideBuilding(b);
           toasts.show(`Барилга нуугдлаа (${metresFmt.format(b.height)} м). Одоо оронд нь өөрийн барилгаа тавина уу.`,
@@ -256,7 +256,7 @@ async function startEditor() {
 
   await library.load();
   layer.sync(state.objects, state.selectedId);
-  world.setHiddenBuildings(state.hiddenBuildings.map((b) => b.id));
+  world.setHiddenBuildings(state.hiddenBuildings);
   renderHidden();
 }
 

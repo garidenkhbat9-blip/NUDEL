@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EditorState } from "../src/world/objects/editor-state";
+import { EditorState, hiddenKey } from "../src/world/objects/editor-state";
 import type { AssetMeta } from "../src/world/objects/model";
 
 const asset: AssetMeta = {
@@ -131,11 +131,22 @@ describe("hidden map buildings", () => {
     s.undo();
     expect(s.hiddenBuildings).toHaveLength(0);
     s.redo();
-    s.showBuilding(blueSky.id);
+    s.showBuilding(hiddenKey(blueSky));
     expect(s.hiddenBuildings).toHaveLength(0);
   });
   it("loads a saved draft with buildings and objects", () => {
     const s = new EditorState({ objects: [], hiddenBuildings: [blueSky] }, ids);
     expect(s.hiddenBuildings[0].id).toBe(blueSky.id);
+  });
+  it("keeps two buildings of one merged map feature apart", () => {
+    const s = new EditorState([], ids);
+    const box = (x: number): [number, number][][] => [[[x, 47.9], [x + 0.0001, 47.9], [x + 0.0001, 47.9001], [x, 47.9], [x, 47.9]]];
+    const a = { id: 33107980, lng: 106.9, lat: 47.9, height: 5, footprint: box(106.9) };
+    const b = { id: 33107980, lng: 106.91, lat: 47.9, height: 5, footprint: box(106.91) };
+    s.hideBuilding(a);
+    s.hideBuilding(b);
+    expect(s.hiddenBuildings).toHaveLength(2);
+    s.showBuilding(hiddenKey(a));
+    expect(s.hiddenBuildings.map((x) => x.lng)).toEqual([106.91]);
   });
 });
