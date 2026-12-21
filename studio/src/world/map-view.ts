@@ -14,6 +14,7 @@ import {
 import { BuildingArchitectureLayer } from "@nudel/map/buildings/building-architecture";
 import { roofOpacityExpression } from "@nudel/map/buildings/building-lod";
 import { applyKineticRoadTheme, installKineticRoads } from "@nudel/map/road-markings";
+import { frontmost, polygonsOf } from "./building-pick";
 import { INITIAL_VIEW, UB_CENTER, effectivePhase, themeKey, type TimeChoice } from "./view-state";
 
 setWorkerUrl(workerUrl);
@@ -311,11 +312,34 @@ export function createWorldMap(
     },
     buildingAt(x, y) {
       if (!map?.getLayer("runub-building-base")) return null;
-      const f = map.queryRenderedFeatures([x, y], { layers: ["runub-building-base"] })[0];
-      if (!f || typeof f.id !== "number") return null;
-      const at = map.unproject([x, y]);
+      const m = map;
+      const hits = m.queryRenderedFeatures([x, y], { layers: ["runub-building-base"] })
+        .filter((f) => typeof f.id === "number");
+      if (!hits.length) return null;
+      // Several extruded buildings can lie on the view ray; keep the one in front (see building-pick.ts).
+      // Going up the ray by h metres moves h·tan(view angle) back towards the camera, against the bearing.
+      const ground = m.unproject([x, y]);
+      const canvas = m.getCanvas();
+      const half = canvas.clientHeight / 2 || 1;
+      const halfFov = (36.87 / 2) * (Math.PI / 180); // MapLibre's default vertical field of view
+      const angle = Math.min(Math.PI / 2 - 0.02, Math.max(0,
+        (m.getPitch() * Math.PI) / 180 + Math.atan(((half - y) / half) * Math.tan(halfFov))));
+      const bearing = (m.getBearing() * Math.PI) / 180;
+      const metresPerLat = 111_320;
+      const metresPerLng = 111_320 * Math.cos((ground.lat * Math.PI) / 180);
+      const rayAt = (altitude: number): [number, number] => {
+        const back = altitude * Math.tan(angle);
+        return [ground.lng - (back * Math.sin(bearing)) / metresPerLng, ground.lat - (back * Math.cos(bearing)) / metresPerLat];
+      };
+      const f = frontmost(hits.map((hit) => ({
+        value: hit,
+        base: Number(hit.properties?.render_min_height ?? 0),
+        height: Number(hit.properties?.render_height ?? 0),
+        polygons: polygonsOf(hit.geometry),
+      })), rayAt)!;
+      const at = m.unproject([x, y]);
       const height = Number(f.properties?.render_height ?? 0);
-      return { id: f.id, lng: at.lng, lat: at.lat, height };
+      return { id: f.id as number, lng: at.lng, lat: at.lat, height };
     },
     onMapCreated(listener) { createdListeners.push(listener); if (map) listener(map); },
   };
