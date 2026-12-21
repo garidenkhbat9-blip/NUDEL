@@ -8,16 +8,21 @@ import { useForegroundLocation } from '@/hooks/use-foreground-location';
 import { createMapRoutePayload, type MapLocationPayload } from '@/location/map-location-payload';
 import type { RecordedRoutePoint } from '@/location/route-recording';
 import { createMapTerritoryPayload, type MapTerritory } from '@/territory/map-territory-payload';
+import { parseViewportMessage, sameViewport, useRemoteTerritory, type MapViewport } from '@/territory/remote-cells';
+import { remoteCellsSource } from '@/territory/remote-cells-source';
 
 function WorldMap({
   locationPayload,
   route = [],
   territory,
+  recording = false,
 }: {
   locationPayload?: MapLocationPayload;
   route?: readonly RecordedRoutePoint[];
   /** Sent to the map only when given. */
   territory?: MapTerritory;
+  /** While a run records, the server is not asked for territory (battery). */
+  recording?: boolean;
 }) {
   // v14 defaults P to undefined; an explicit object keeps the TS6 props intersection valid.
   const webview = useRef<WebView<object>>(null);
@@ -28,7 +33,11 @@ function WorldMap({
   });
   const payload = JSON.stringify(locationPayload ?? bridgePayload);
   const routePayload = JSON.stringify(createMapRoutePayload(route));
-  const territoryPayload = territory ? JSON.stringify(createMapTerritoryPayload(territory)) : null;
+  // The map reports what is on screen (`nudel.viewport`); territory for it comes from
+  // this device and the server. Until then the given territory is sent as before.
+  const [viewport, setViewport] = useState<MapViewport | null>(null);
+  const shownTerritory = useRemoteTerritory({ viewport, recording, fallback: territory, source: remoteCellsSource });
+  const territoryPayload = shownTerritory ? JSON.stringify(createMapTerritoryPayload(shownTerritory)) : null;
   useEffect(() => {
     if (locationReady) webview.current?.postMessage(payload);
   }, [locationReady, payload]);
@@ -60,6 +69,10 @@ function WorldMap({
             else webview.current?.postMessage(payload);
             webview.current?.postMessage(routePayload);
             if (territoryPayload) webview.current?.postMessage(territoryPayload);
+          } else if (message.type === 'nudel.viewport') {
+            // Invalid values are skipped silently.
+            const next = parseViewportMessage(message);
+            if (next) setViewport(current => sameViewport(current, next) ? current : next);
           }
         } catch { /* Ignore unrelated map messages. */ }
       }}

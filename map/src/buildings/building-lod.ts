@@ -3,7 +3,6 @@
 export const BUILDING_LOD = {
   prepareZoom: 13.5,
   roofStart: 13.8, roofFull: 16.2,
-  windowStart: 14, windowFull: 16.8,
   detailStart: 14.8, detailFull: 17.3,
   distanceStart: 1100, distanceEnd: 1400,
   arrivalMs: 450,
@@ -20,12 +19,12 @@ export function smoothRange(start: number, end: number, value: number): number {
   return t * t * (3 - 2 * t);
 }
 
-export function buildingDetailWeights(zoom: number, neon = false) {
+export function buildingDetailWeights(zoom: number) {
   return {
     roof: smoothRange(BUILDING_LOD.roofStart, BUILDING_LOD.roofFull, zoom),
-    // Neon reveals a faint facade impression earlier. Fixed physical pane size
+    // Neon reveals a faint facade impression early. Fixed physical pane size
     // and pixel filtering keep distant windows small; close detail never cuts out.
-    windows: smoothRange(neon ? 13.6 : BUILDING_LOD.windowStart, neon ? 16.4 : BUILDING_LOD.windowFull, zoom),
+    windows: smoothRange(13.6, 16.4, zoom),
     density: smoothRange(BUILDING_LOD.detailStart, BUILDING_LOD.detailFull, zoom),
   };
 }

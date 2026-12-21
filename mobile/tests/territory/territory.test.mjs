@@ -31,6 +31,7 @@ const {
   getResolution,
   getRunTerritory,
   gridDistance,
+  migrateTerritoryResolution,
   installTextDecoderPolyfill,
   isValidCell,
   latLngToCell,
@@ -88,12 +89,25 @@ async function completedRun(database, id, points, startedAt = 1_000_000) {
 
 // ── routeToCells ───────────────────────────────────────────────────────────────
 
-test('the territory resolution is one constant, 10', () => {
-  assert.equal(TERRITORY_RESOLUTION, 10);
+test('the territory resolution is one constant, 12', () => {
+  assert.equal(TERRITORY_RESOLUTION, 12);
   const [cell] = routeToCells([START]);
   assert.ok(isValidCell(cell));
-  assert.equal(getResolution(cell), 10);
-  assert.equal(cell, latLngToCell(START.latitude, START.longitude, 10));
+  assert.equal(getResolution(cell), 12);
+  assert.equal(cell, latLngToCell(START.latitude, START.longitude, 12));
+});
+
+test('1 km straight route covers roughly 50-70 cells at resolution 12', () => {
+  const kmLongitude = 1 / (111.32 * Math.cos(START.latitude * Math.PI / 180));
+  const kmLatitude = 1 / 110.574;
+  for (const [dLat, dLng] of [[0, kmLongitude], [kmLatitude, 0], [kmLatitude / Math.SQRT2, kmLongitude / Math.SQRT2]]) {
+    // A point every ~10 m, as GPS records it.
+    const route = Array.from({ length: 101 }, (_, index) => ({
+      latitude: START.latitude + dLat * index / 100, longitude: START.longitude + dLng * index / 100,
+    }));
+    const count = routeToCells(route).length;
+    assert.ok(count >= 50 && count <= 70, `expected 50-70 cells, got ${count}`);
+  }
 });
 
 test('an empty route has no cells, and a route inside one cell has one', () => {
@@ -102,8 +116,8 @@ test('an empty route has no cells, and a route inside one cell has one', () => {
 });
 
 test('cells skipped between two distant points are filled in, so the path is contiguous', () => {
-  // Two points ~1.5 km apart: many cells between them.
-  const cells = routeToCells([START, { ...START, longitude: START.longitude + 0.02 }]);
+  // Two points ~450 m apart: many cells between them, still inside the fill limit.
+  const cells = routeToCells([START, { ...START, longitude: START.longitude + 0.006 }]);
   const distance = gridDistance(cells[0], cells[cells.length - 1]);
   assert.ok(distance > 5, `expected a real gap, got ${distance}`);
   assert.equal(cells.length, distance + 1);
@@ -144,8 +158,8 @@ test('a teleport wider than the fill limit is not filled in', () => {
   const far = { latitude: START.latitude, longitude: START.longitude + 1 }; // ~75 km
   const near = routeToCells([START]);
   const cells = routeToCells([START, far]);
-  assert.ok(gridDistance(near[0], latLngToCell(far.latitude, far.longitude, 10)) > MAX_GAP_FILL_CELLS);
-  assert.deepEqual(cells, [near[0], latLngToCell(far.latitude, far.longitude, 10)]);
+  assert.ok(gridDistance(near[0], latLngToCell(far.latitude, far.longitude, TERRITORY_RESOLUTION)) > MAX_GAP_FILL_CELLS);
+  assert.deepEqual(cells, [near[0], latLngToCell(far.latitude, far.longitude, TERRITORY_RESOLUTION)]);
 });
 
 test('the input route is not changed', () => {
@@ -237,6 +251,71 @@ test('a completed run without route points captures nothing but is recorded', as
   await completedRun(database, 'empty', []);
   const territory = await captureRunTerritory(database, 'empty');
   assert.deepEqual(territory, { runId: 'empty', cells: [], fresh: [], total: 0 });
+});
+
+// ── resolution migration ─────────────────────────────────────────────────────
+
+/** Stores the cells of a run at another resolution, as an older app version did. */
+async function legacyCapture(database, runId, resolution) {
+  const route = await database.getAllAsync('SELECT latitude, longitude FROM route_points WHERE run_id = ? ORDER BY timestamp', runId);
+  const cells = routeToCells(route, resolution);
+  for (const cell of cells) {
+    database.database.prepare('INSERT OR IGNORE INTO territory_cells_local (h3, first_captured_at, last_captured_at) VALUES (?, 1, 1)').run(cell);
+  }
+  database.database.prepare('INSERT INTO territory_run_captures (run_id, captured_at, cells, fresh) VALUES (?, ?, ?, ?)')
+    .run(runId, 1_555_000, JSON.stringify(cells), JSON.stringify(cells));
+}
+
+test('resolution migration replaces res 10 cells with res 12 cells from every completed run', async () => {
+  const database = await databaseWithSchema();
+  await completedRun(database, 'run-1', line(20, 0.0005), 1_000_000);
+  await completedRun(database, 'run-2', line(40, 0.0005), 2_000_000);
+  await legacyCapture(database, 'run-1', 10);
+  // run-2 was never counted (e.g. from before territory existed).
+  database.database.prepare('INSERT INTO runs (id, started_at, status) VALUES (?, ?, ?)').run('live', 3_000_000, 'active');
+  const runsBefore = await database.getAllAsync('SELECT * FROM runs ORDER BY id');
+  const pointsBefore = await database.getAllAsync('SELECT * FROM route_points ORDER BY id');
+
+  assert.equal(await migrateTerritoryResolution(database), true);
+
+  const cells = await database.getAllAsync('SELECT h3 FROM territory_cells_local');
+  assert.ok(cells.length > 0);
+  assert.ok(cells.every(row => getResolution(row.h3) === 12));
+  const first = await getRunTerritory(database, 'run-1');
+  const second = await getRunTerritory(database, 'run-2');
+  assert.deepEqual(first.cells, routeToCells(line(20, 0.0005)));
+  assert.deepEqual(first.fresh, first.cells);
+  const known = new Set(first.cells);
+  assert.deepEqual(second.fresh, second.cells.filter(cell => !known.has(cell)));
+  assert.equal(second.total, new Set([...first.cells, ...second.cells]).size);
+  assert.equal(await getRunTerritory(database, 'live'), null);
+  // The earlier capture time is kept; a run never counted uses its end.
+  assert.equal((await database.getFirstAsync('SELECT captured_at FROM territory_run_captures WHERE run_id = ?', 'run-1')).captured_at, 1_555_000);
+  assert.equal((await database.getFirstAsync('SELECT captured_at FROM territory_run_captures WHERE run_id = ?', 'run-2')).captured_at, 2_600_000);
+  // Runs and route points are untouched.
+  assert.deepEqual(await database.getAllAsync('SELECT * FROM runs ORDER BY id'), runsBefore);
+  assert.deepEqual(await database.getAllAsync('SELECT * FROM route_points ORDER BY id'), pointsBefore);
+});
+
+test('resolution migration runs once', async () => {
+  const database = await databaseWithSchema();
+  await completedRun(database, 'run-1', line(20, 0.0005));
+  assert.equal(await migrateTerritoryResolution(database), true);
+  const after = await database.getAllAsync('SELECT * FROM territory_cells_local ORDER BY h3');
+  await completedRun(database, 'run-2', line(40, 0.0005), 2_000_000);
+  await captureRunTerritory(database, 'run-2');
+  const withSecond = await database.getAllAsync('SELECT * FROM territory_cells_local ORDER BY h3');
+
+  assert.equal(await migrateTerritoryResolution(database), false);
+  assert.deepEqual(await database.getAllAsync('SELECT * FROM territory_cells_local ORDER BY h3'), withSecond);
+  assert.ok(withSecond.length > after.length);
+});
+
+test('resolution migration on a fresh install just records the resolution', async () => {
+  const database = await databaseWithSchema();
+  assert.equal(await migrateTerritoryResolution(database), true);
+  assert.equal((await database.getAllAsync('SELECT * FROM territory_cells_local')).length, 0);
+  assert.equal(await migrateTerritoryResolution(database), false);
 });
 
 // ── map payload ────────────────────────────────────────────────────────────────

@@ -66,7 +66,7 @@ const FAMILY_SLOTS = {
   high: [2, 2, 3, 2, 4, 0], industrial: [5, 2, 5, 3, 0, 2],
 } as const;
 
-export function buildingFamilyExpression(key: BuildingTheme = 'normal-night'): ExpressionSpecification {
+export function buildingFamilyExpression(key: BuildingTheme = 'neon-night'): ExpressionSpecification {
   const slots = ENVIRONMENT_THEMES[key].familySlots;
   if (slots) {
     const first: ExpressionSpecification = ["%", ["*", ["%", buildingSeedExpression(), 1000003], 48271], 2147483647];
@@ -91,7 +91,7 @@ export function roofCapHeightExpression(): ExpressionSpecification {
   return ["+", buildingHeightExpression(), 0.18];
 }
 
-export function materialIndex(properties: Record<string, unknown>, id?: unknown, key: BuildingTheme = 'normal-night'): number {
+export function materialIndex(properties: Record<string, unknown>, id?: unknown, key: BuildingTheme = 'neon-night'): number {
   const theme = ENVIRONMENT_THEMES[key];
   const weightedSlots = buildingTier(properties) === 'high'
     ? theme.towerFamilySlots ?? theme.familySlots : theme.familySlots;

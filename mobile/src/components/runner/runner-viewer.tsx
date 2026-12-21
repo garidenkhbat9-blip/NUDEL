@@ -36,7 +36,7 @@ function ViewerSession({ runner, animation, active, reducedMotion, onApplied, on
     failed.current = true; clearTimeout(applyTimer.current);
     setError(message); callbacks.current.onApplied(null);
   }, []);
-  const failure = useCallback(() => failWithMessage('The 3D preview was interrupted.'), [failWithMessage]);
+  const failure = useCallback(() => failWithMessage('3D дүр тасарлаа.'), [failWithMessage]);
   const receive = useCallback((raw: string) => {
     const event = parseViewerEvent(raw, session);
     if (!event || failed.current) return;
@@ -58,7 +58,7 @@ function ViewerSession({ runner, animation, active, reducedMotion, onApplied, on
     expected.current = -1;
     if (!ready || !runner) return;
     expected.current = send({ type: 'set', ...runner });
-    const timer = setTimeout(() => failWithMessage('The runner took too long to appear.'), 12000);
+    const timer = setTimeout(() => failWithMessage('Дүр гарч ирэхэд хэт удлаа.'), 12000);
     applyTimer.current = timer;
     return () => clearTimeout(timer);
   }, [ready, runner, send, failWithMessage]);
@@ -67,11 +67,11 @@ function ViewerSession({ runner, animation, active, reducedMotion, onApplied, on
   useEffect(() => () => { send({ type: 'dispose' }); callbacks.current.onApplied(null); }, [send]);
   return <View style={styles.frame}>
     <ViewerSurface html={html} sendRef={sendRef} onMessage={receive} onFailure={failure} />
-    {(pending || !runner) && !error && <View pointerEvents="none" style={styles.status}><ActivityIndicator color={palette.mint} /><Text style={styles.copy}>Finding your stride…</Text></View>}
-    {!!error && <View style={styles.status}><Text style={styles.copy}>{error}</Text><Action compact tone="mint" onPress={retry} icon={false}>Retry 3D preview</Action></View>}
+    {(pending || !runner) && !error && <View pointerEvents="none" style={styles.status}><ActivityIndicator color={palette.mint} /><Text style={styles.copy}>Дүрийг ачаалж байна…</Text></View>}
+    {!!error && <View style={styles.status}><Text style={styles.copy}>{error}</Text><Action compact tone="mint" onPress={retry} icon={false}>Дахин оролдох</Action></View>}
   </View>;
 }
 const styles = StyleSheet.create({
   frame: { flex: 1 }, status: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 16, backgroundColor: '#101E2EEB' },
-  copy: { color: palette.pearl, fontFamily: type.medium, textAlign: 'center', fontSize: 13 },
+  copy: { color: palette.pearl, fontFamily: type.textMedium, textAlign: 'center', fontSize: 13 },
 });

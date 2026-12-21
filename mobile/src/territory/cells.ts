@@ -2,8 +2,8 @@
 import './text-decoder-polyfill';
 import { gridDistance, gridPathCells, latLngToCell } from 'h3-js';
 
-/** H3 resolution of one territory cell. Resolution 10 is about 0.015 km², ~75 m edges. */
-export const TERRITORY_RESOLUTION = 10;
+/** H3 resolution of one territory cell. Resolution 12 is about 307 m², ~9.4 m edges. */
+export const TERRITORY_RESOLUTION = 12;
 
 /**
  * A gap wider than this many cells is not filled in: such a jump is a GPS

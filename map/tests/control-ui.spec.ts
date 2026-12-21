@@ -83,21 +83,35 @@ test('desktop map controls keep their actions and dismiss cleanly', async ({ pag
   await expect(panel).toBeHidden();
   await expect(page.locator('.brand, .toolbar')).toHaveCount(0);
   await expect(page.locator('.maplibregl-ctrl-compass')).toHaveCount(1);
-  await expect(page.locator('.maplibregl-ctrl-zoom-in')).toBeVisible();
-  await expect(page.locator('.maplibregl-ctrl-zoom-out')).toBeVisible();
+  // No zoom buttons anywhere in the DOM: zoom is pinch / double-tap / wheel.
+  await expect(page.locator('.maplibregl-ctrl-zoom-in, .maplibregl-ctrl-zoom-out')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /zoom in|zoom out/i })).toHaveCount(0);
 
   await layers.click();
   await expect(layers).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByRole('button', { name: 'Close layers' })).toBeFocused();
-  for (const id of ['visual-neon', 'visual-normal', 'time-night', 'time-day', 'time-auto']) {
+  // Neon is the only style: no style picker, only Өдөр / Шөнө / Авто.
+  await expect(page.locator('[id^="visual-"]')).toHaveCount(0);
+  await expect(page.locator('#layers-panel .setting-group button')).toHaveText(['Өдөр', 'Шөнө', 'Авто']);
+  for (const id of ['time-night', 'time-day', 'time-auto']) {
     await page.locator(`#${id}`).click();
     await expect(page.locator(`#${id}`)).toHaveAttribute('aria-pressed', 'true');
   }
-  await page.locator('#toggle3d').click();
-  await expect(page.locator('#toggle3d')).toHaveText('3D: OFF');
-  await expect(page.locator('#toggle3d')).toHaveAttribute('aria-pressed', 'false');
-  await page.locator('#toggle3d').click();
-  await expect(page.locator('#toggle3d')).toHaveText('3D: ON');
+  const toggle = page.getByRole('switch', { name: '3D барилга' });
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  const track = () => toggle.locator('.switch-track').evaluate(element => getComputedStyle(element).backgroundColor);
+  expect(await track()).toBe('rgb(112, 228, 196)');
+  expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await expect.poll(track).toBe('rgb(196, 199, 197)');
+  await expect.poll(() => page.evaluate(async () => (await import('/src/main.ts' /* @vite-ignore */)).map
+    .getLayoutProperty('runub-building-base', 'visibility'))).toBe('none');
+  await page.screenshot({ path: 'test-results/control-ui-3d-off.png' });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await expect.poll(() => page.evaluate(async () => (await import('/src/main.ts' /* @vite-ignore */)).map
+    .getLayoutProperty('runub-building-base', 'visibility'))).toBe('visible');
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
   await expect(layers).toBeFocused();
@@ -117,7 +131,7 @@ test('desktop map controls keep their actions and dismiss cleanly', async ({ pag
     return { zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch(), center: map.getCenter().toArray(), pinch: map.touchZoomRotate.isEnabled() };
   });
   const before = await mapState();
-  await page.locator('.maplibregl-ctrl-zoom-in').click();
+  await page.locator('#map canvas').dblclick({ position: { x: 600, y: 500 } });
   await expect.poll(async () => (await mapState()).zoom).toBeGreaterThan(before.zoom);
   await page.locator('.maplibregl-ctrl-compass').click();
   await expect.poll(async () => Math.abs((await mapState()).bearing)).toBeLessThan(0.1);
@@ -139,8 +153,7 @@ test('mobile controls fit, retain attribution and support touch dismissal', asyn
   const layers = page.getByRole('button', { name: 'Layers', exact: true });
   await expect(layers).toBeVisible();
   await expect(page.locator('.maplibregl-ctrl-compass')).toBeVisible();
-  await expect(page.locator('.maplibregl-ctrl-zoom-in')).toBeHidden();
-  await expect(page.locator('.maplibregl-ctrl-zoom-out')).toBeHidden();
+  await expect(page.locator('.maplibregl-ctrl-zoom-in, .maplibregl-ctrl-zoom-out')).toHaveCount(0);
   await expect(page.locator('.maplibregl-ctrl-attrib')).toBeVisible();
   const attribution = await page.locator('.maplibregl-ctrl-attrib').boundingBox();
   const status = await page.locator('#status').boundingBox();

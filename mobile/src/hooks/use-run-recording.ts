@@ -20,6 +20,7 @@ import type { RecordedRoutePoint } from '@/location/route-recording';
 import type { StoredRun } from '@/location/run-storage-core';
 import { elapsedSecondsSince } from '@/location/run-time';
 import { within } from '@/location/within';
+import { requestCloudSync } from '@/sync/activity-sync';
 import { useForegroundLocation } from './use-foreground-location';
 
 const STOP_GPS_LIMIT_MS = 3000;
@@ -304,6 +305,9 @@ export function useRunRecording() {
         log(`territory not counted: ${messageOf(error)}`);
         setRecordingError(current => current ?? `Run saved, but its territory could not be counted: ${messageOf(error)}`);
       }
+
+      // Not awaited: the cloud is optional and retries on its own when offline.
+      requestCloudSync();
 
       try {
         await within(Promise.all([refreshCurrentRun(), refreshSavedRuns()]), REFRESH_LIMIT_MS, 'The database did not respond.');

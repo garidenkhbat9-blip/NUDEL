@@ -3,6 +3,7 @@ import { environmentPaint } from "./environment-style";
 import { applyEnvironmentLighting } from "./environment-lighting";
 import { installCurrentLocation } from "./current-location";
 import { installTerritory } from "./territory-layer";
+import { installViewportBridge } from "./viewport-bridge";
 import type {
   AllPaintProperties,
 } from "maplibre-gl";
@@ -17,8 +18,10 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import "./style.css";
 import { applyRunUBTrees, releaseDetachedRunUBTrees } from "./runub-trees";
 import { buildingBaseExpression, buildingHeightExpression, buildingColorExpression, roofColorExpression, roofCapHeightExpression } from "./buildings/building-style";
-import { BuildingArchitectureLayer } from "./buildings/building-architecture";
+// Facade detail (three.js geometry) loads after the first idle; plain extrusions show until then.
+import type { BuildingArchitectureLayer } from "./buildings/building-architecture";
 import { roofOpacityExpression } from "./buildings/building-lod";
+import { applyKineticRoadTheme, installKineticRoads } from "./road-markings";
 
 setWorkerUrl(workerUrl);
 
@@ -46,7 +49,12 @@ const storedChoice = <T extends string>(
   return values.find((choice) => choice === value) ?? fallback;
 };
 
-let visualMode = storedChoice("runub-visual", ["normal", "neon"] as const, "normal");
+// Neon is the only map style. The app never sends one; a stored "normal" from
+// before is replaced so the old choice cannot come back.
+const visualMode = "neon" as const;
+try {
+  if (localStorage.getItem("runub-visual") !== visualMode) localStorage.setItem("runub-visual", visualMode);
+} catch { /* Private browsing can deny storage. */ }
 let timeMode: TimeMode = storedChoice(
   "runub-time",
   ["auto", "day", "night"] as const,
@@ -65,6 +73,9 @@ let phase = getEffectivePhase();
 let appliedThemeKey = getThemeKey();
 let show3D = true;
 let architectureLayer: BuildingArchitectureLayer | undefined;
+let ArchitectureLayer: typeof BuildingArchitectureLayer | undefined;
+let architectureLoading = false;
+let firstIdle = false;
 
 // ---------------------------------------------------
 // 2. HTML
@@ -85,29 +96,24 @@ app.innerHTML = `
   </button>
   <section id="layers-panel" class="layers-panel" aria-labelledby="layers-title" hidden>
     <div class="layers-heading">
-      <h2 id="layers-title">Layers</h2>
+      <h2 id="layers-title">Давхарга</h2>
       <button id="layers-close" type="button" aria-label="Close layers" title="Close layers">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12 M6 18 18 6" /></svg>
       </button>
     </div>
     <div class="layer-setting">
-      <span class="setting-label">Map style</span>
-      <div class="setting-group" role="group" aria-label="Visual style">
-        <button id="visual-normal" type="button">Normal</button>
-        <button id="visual-neon" type="button">Neon</button>
-      </div>
-    </div>
-    <div class="layer-setting">
-      <span class="setting-label">Time of day</span>
-      <div class="setting-group" role="group" aria-label="Time of day">
-        <button id="time-auto" type="button">Auto</button>
-        <button id="time-day" type="button">Day</button>
-        <button id="time-night" type="button">Night</button>
+      <span class="setting-label">Гэрэлтүүлэг</span>
+      <div class="setting-group" role="group" aria-label="Өдөр, шөнийн горим">
+        <button id="time-day" type="button">Өдөр</button>
+        <button id="time-night" type="button">Шөнө</button>
+        <button id="time-auto" type="button">Авто</button>
       </div>
     </div>
     <div class="layer-setting depth-setting">
-      <span class="setting-label">3D buildings</span>
-      <button id="toggle3d" type="button" aria-pressed="true">3D: ON</button>
+      <button id="toggle3d" class="switch" type="button" role="switch" aria-checked="true">
+        <span class="switch-label">3D барилга</span>
+        <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+      </button>
     </div>
   </section>
   <button id="home" class="floating-control center-control" type="button" aria-label="Center on your location" title="Center on your location">
@@ -174,10 +180,13 @@ map.on("sourcedata", (event) => {
   }
 });
 
-map.addControl(new NavigationControl(), "top-right");
+// Compass only: pinch and double-tap zoom; no zoom buttons.
+map.addControl(new NavigationControl({ showZoom: false }), "top-right");
 
 // H3 territory from the app's `nudel.territory` message, drawn under roads and buildings.
 const territory = installTerritory(map, getThemeKey);
+// Visible bounds to the app (`nudel.viewport`), once the handshake completes.
+const viewportConnected = installViewportBridge(map);
 
 // TEMPORARY boundary collector. In Vite dev, open /?tree-coordinates=1 and
 // click around a zone. Copy the latest complete array from DevTools Console
@@ -210,6 +219,8 @@ function applyBasemapTheme() {
   const theme = ENVIRONMENT_THEMES[key];
   const night = phase === "night";
   for (const layer of map.getStyle().layers ?? []) {
+    // Kinetic roads have their own palette (road-markings.ts), applied below.
+    if (layer.id.startsWith("runub-road-")) continue;
     for (const [property, value] of Object.entries(environmentPaint(layer, key))) {
       map.setPaintProperty(layer.id, property as keyof AllPaintProperties, value as AllPaintProperties[keyof AllPaintProperties]);
     }
@@ -225,6 +236,7 @@ function applyBasemapTheme() {
   safePaint("runub-building-outline", "line-color", theme.buildingOutline ?? theme.ground.soil);
   safePaint("runub-building-outline", "line-opacity", .12);
   applyEnvironmentLighting(map, key);
+  applyKineticRoadTheme(map, night);
   architectureLayer?.setPalette({ visualMode, phase });
   territory.applyTheme();
   document.documentElement.style.setProperty("--world-accent", theme.uiAccent);
@@ -235,14 +247,9 @@ function updateThemeControls() {
   document.documentElement.dataset.visualMode = visualMode;
   document.documentElement.dataset.timeMode = timeMode;
   document.documentElement.dataset.phase = phase;
-  for (const mode of ["normal", "neon"]) {
-    document.querySelector(`#visual-${mode}`)?.setAttribute("aria-pressed", String(visualMode === mode));
-  }
   for (const mode of ["auto", "day", "night"]) {
     document.querySelector(`#time-${mode}`)?.setAttribute("aria-pressed", String(timeMode === mode));
   }
-  document.querySelector("#visual-normal")?.classList.toggle("active", visualMode === "normal");
-  document.querySelector("#visual-neon")?.classList.toggle("active", visualMode === "neon");
   document.querySelector("#time-auto")?.classList.toggle("active", timeMode === "auto");
   document.querySelector("#time-day")?.classList.toggle("active", timeMode === "day");
   document.querySelector("#time-night")?.classList.toggle("active", timeMode === "night");
@@ -335,7 +342,7 @@ export function addGameBuildings() {
           15, 0.35,
           17, 0.7
         ],
-        "line-opacity": visualMode === "neon" ? 0.38 : 0.25,
+        "line-opacity": 0.38,
       },
     },
     firstLabelLayer?.id
@@ -344,10 +351,27 @@ export function addGameBuildings() {
   addArchitectureLayer();
 }
 
-function addArchitectureLayer() {
-  if (!show3D || map.getLayer("runub-architecture")) return;
+/** Loads the facade layer once, after the map first went idle, and only with 3D on. */
+function loadArchitecture() {
+  if (!firstIdle || !show3D || ArchitectureLayer || architectureLoading) return;
+  architectureLoading = true;
+  import("./buildings/building-architecture").then(({ BuildingArchitectureLayer: Layer }) => {
+    ArchitectureLayer = Layer;
+    // Tiles may still be loading (isStyleLoaded is then false); the base layer is what matters.
+    // Mid style switch it is missing, and style.load adds the facades instead.
+    if (map.getLayer("runub-building-base")) addArchitectureLayer();
+  }).catch(error => {
+    // The plain extrusions stay; a later idle or 3D toggle tries again.
+    console.warn("[RunUB enhancements unavailable; native buildings preserved]", error);
+  }).finally(() => { architectureLoading = false; });
+}
 
-  const layer = new BuildingArchitectureLayer({ visualMode, phase });
+map.once("idle", () => { firstIdle = true; loadArchitecture(); });
+
+function addArchitectureLayer() {
+  if (!show3D || !ArchitectureLayer || map.getLayer("runub-architecture")) return;
+
+  const layer = new ArchitectureLayer({ visualMode, phase });
   const firstLabel = map
     .getStyle()
     .layers
@@ -402,6 +426,7 @@ map.on("style.load", () => {
     map.setLayoutProperty("building-3d", "visibility", "none");
   }
   if (show3D) addGameBuildings();
+  installKineticRoads(map, phase === "night");
   applyBasemapTheme();
   applyRunUBTrees(map, phase);
   if (import.meta.env.DEV && new URLSearchParams(location.search).has('diagnostics')) {
@@ -478,16 +503,13 @@ layersPanel.addEventListener("focusout", (event) => {
 document.querySelector("#toggle3d")?.addEventListener("click", () => {
   show3D = !show3D;
 
-  const button = document.querySelector("#toggle3d");
-  if (button) {
-    button.textContent = show3D ? "3D: ON" : "3D: OFF";
-    button.setAttribute("aria-pressed", String(show3D));
-  }
+  document.querySelector("#toggle3d")?.setAttribute("aria-checked", String(show3D));
 
   if (show3D) {
     if (!map.getLayer("runub-building-base")) addGameBuildings();
     setBuildingVisibility(true);
     architectureLayer?.refresh();
+    loadArchitecture();
     applyBasemapTheme();
   } else {
     setBuildingVisibility(false);
@@ -495,19 +517,7 @@ document.querySelector("#toggle3d")?.addEventListener("click", () => {
 });
 
 document.querySelector("#home")?.addEventListener("click",
-  installCurrentLocation(map, showStatus, INITIAL_3D_VIEW, territory.setTerritory));
-
-document.querySelector("#visual-normal")?.addEventListener("click", () => {
-  visualMode = "normal";
-  localStorage.setItem("runub-visual", visualMode);
-  applyTheme();
-});
-
-document.querySelector("#visual-neon")?.addEventListener("click", () => {
-  visualMode = "neon";
-  localStorage.setItem("runub-visual", visualMode);
-  applyTheme();
-});
+  installCurrentLocation(map, showStatus, INITIAL_3D_VIEW, territory.setTerritory, viewportConnected));
 
 for (const mode of ["auto", "day", "night"] as const) {
   document.querySelector(`#time-${mode}`)?.addEventListener("click", () => {

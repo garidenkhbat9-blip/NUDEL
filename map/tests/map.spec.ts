@@ -68,7 +68,6 @@ test('buildings survive camera changes, theme changes, and enhancement removal',
     return !!map.getLayer('runub-building-base') && map.areTilesLoaded()
       && map.queryRenderedFeatures({ layers: ['runub-building-base'] }).length > 10;
   }), { timeout: 60_000 }).toBe(true);
-  await expect(page.locator('#visual-normal')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#time-auto')).toHaveAttribute('aria-pressed', 'true');
   await page.evaluate(async () => {
     const { map } = await import('/src/main.ts');
@@ -81,8 +80,7 @@ test('buildings survive camera changes, theme changes, and enhancement removal',
     return (stats?.detailed ?? 0) > 10 && stats?.settled;
   }), { timeout: 10_000 }).toBe(true);
   const initial = await page.evaluate(async () => (await import('/src/main.ts')).getBuildingStats()!);
-  for (const style of ['normal', 'neon']) {
-    await page.locator(`#visual-${style}`).click();
+  for (const style of ['neon']) {
     for (const time of ['day', 'night', 'auto']) {
       await page.locator(`#time-${time}`).click();
       await expect(page.locator(`#time-${time}`)).toHaveAttribute('aria-pressed', 'true');
@@ -190,8 +188,7 @@ test('buildings survive camera changes, theme changes, and enhancement removal',
     const lod = await page.evaluate(async () => (await import('/src/main.ts')).getBuildingStats()!.lod);
     expect(lod).toBe(zoom <= BUILDING_LOD.roofStart ? 'base' : zoom < BUILDING_LOD.detailFull ? 'fading' : 'full');
     if (zoom < 15) {
-      for (const style of ['normal', 'neon']) {
-        await page.locator(`#visual-${style}`).click();
+      for (const style of ['neon']) {
         for (const time of ['day', 'night']) {
           await page.locator(`#time-${time}`).click();
           await paintSettled(page);
@@ -253,12 +250,9 @@ test('buildings survive camera changes, theme changes, and enhancement removal',
   await page.locator('#time-day').click();
   await paintSettled(page);
   await page.screenshot({ path: info.outputPath('crown-day.png') });
-  await page.locator('#visual-normal').click();
-  await paintSettled(page);
-  await page.screenshot({ path: info.outputPath('close-normal-day.png') });
   await page.locator('#time-night').click();
   await paintSettled(page);
-  await page.screenshot({ path: info.outputPath('close-normal-night.png') });
+  await page.screenshot({ path: info.outputPath('close-neon-night.png') });
   await page.locator('#toggle3d').click();
   expect(await page.evaluate(async () => {
     const { map } = await import('/src/main.ts');

@@ -23,7 +23,7 @@ if (process.argv.includes('--refresh-base')) {
 }
 const original = JSON.parse(await fs.readFile(baseFile, 'utf8'));
 for (const phase of ['day', 'night']) {
-  const style = styleEnvironment(original, 'normal-' + phase);
+  const style = styleEnvironment(original, 'neon-' + phase);
   const errors = validateStyleMin(style);
   if (errors.length) throw new Error(errors.map(error => error.message).join('\n'));
   const output = new URL('../public/styles/' + phase + '.json', import.meta.url);

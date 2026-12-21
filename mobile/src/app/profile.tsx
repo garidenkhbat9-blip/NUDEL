@@ -1,90 +1,146 @@
-import { useState } from 'react';
 import { router } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
-import { Action, Body, Divider, IconButton, Label, Page, PageTop, Reveal, SectionRow } from '@/components/ui/primitives';
-import { CollectionSeal } from '@/components/profile/collection-seal';
-import { GameMarkKind } from '@/components/ui/game-mark';
-import { Icon } from '@/components/ui/icon';
-import { InfoSheet } from '@/components/ui/info-sheet';
-import { palette, type } from '@/theme/tokens';
+import { Image } from 'expo-image';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Path, Polygon } from 'react-native-svg';
 import { useEquippedRunner } from '@/characters/equipped';
+import { Icon } from '@/components/ui/icon';
+import { formatKm, routeThumbnailPath } from '@/stats/home-stats';
+import { useProfileStats } from '@/stats/use-profile-stats';
+import { useCloudSyncLabel } from '@/sync/use-cloud-sync';
+import { palette, type } from '@/theme/tokens';
 
-const collection: { title: string; kind: GameMarkKind; color: string; body: string }[] = [
-  { title: 'First stride', kind: 'stride', color: palette.mint, body: 'A future collectible for the beginning of your running story. No achievement has been earned. Eligibility will come from verified run records.' },
-  { title: 'New ground', kind: 'territory', color: palette.gold, body: 'A future territory collectible. H3 capture is not implemented and no zones have been claimed. This is a preview of the collection’s visual language.' },
-  { title: 'Good company', kind: 'crew', color: palette.violet, body: 'A future celebration of shared adventures. No crew milestone has been earned; crews and verified community activity come later.' },
-];
-const about = { title: 'Your story starts with you.', body: 'No account or athlete identity is connected. Totals are zero, and progression is unavailable. Real history, personal records, seasons, and a chosen runner will arrive with their respective integrations.' };
+/** The bottom bar's Start hexagon rises this far over the screen. */
+const BAR_RISE = 30;
+const HEX_W = 40;
+const HEX_H = 36;
+const hexPoints = [[10, 1], [30, 1], [HEX_W - 1, HEX_H / 2], [30, HEX_H - 1], [10, HEX_H - 1], [1, HEX_H / 2]]
+  .map(point => point.join(',')).join(' ');
+
+function Total({ label, value, unit, background, ink }: { label: string; value: string; unit?: string; background: string; ink: string }) {
+  return <View style={[styles.total, { backgroundColor: background }]} accessible accessibilityLabel={`${label}: ${value}${unit ? ` ${unit}` : ''}`}>
+    <Text style={[styles.totalLabel, { color: ink }]} numberOfLines={1}>{label}</Text>
+    <View style={styles.inline}>
+      <Text style={[styles.totalValue, { color: ink }]} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.1}>{value}</Text>
+      {!!unit && <Text style={[styles.totalUnit, { color: ink }]}>{unit}</Text>}
+    </View>
+  </View>;
+}
 
 export default function ProfileScreen() {
+  const insets = useSafeAreaInsets();
   const equipped = useEquippedRunner();
-  const [sheet, setSheet] = useState<{ title: string; body: string } | null>(null);
-  return <Page>
-    <PageTop chapter="NUDEL / HOME" title="Your starting line" right={<IconButton name="help" label="About your player identity" onPress={() => setSheet(about)} />} />
-    <Reveal>
-      <View style={styles.pass}>
-        <View style={styles.passTop}><Label style={{ color: palette.greenInk }}>EXPLORER EDITION</Label><Icon name="world" size={21} color={palette.greenInk} /></View>
-        <Text style={styles.you} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>YOU<Text style={{ color: palette.greenInk }}>.</Text></Text>
-        <View style={styles.passBottom}><View style={{ flex: 1, gap: 5 }}><Text style={styles.passTitle}>A world of potential.</Text><Label style={{ color: palette.greenInk }}>PLAYER ID · NOT CREATED</Label></View><View style={styles.passStamp}><Icon name="runner" size={29} color={palette.greenInk} /></View></View>
-        <View style={styles.perforation} /><Label style={styles.passFoot}>NO ACCOUNT CONNECTED / YOUR STORY IS UNWRITTEN</Label>
-      </View>
+  const { stats, routes } = useProfileStats();
+  const earned = stats.badges.filter(badge => badge.earned).length;
+  const cloud = useCloudSyncLabel();
 
-      <View style={styles.totals}>
-        <View style={styles.distanceBlock}><Text style={styles.distance} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>0.00</Text><Label>KILOMETRES / ALL TIME</Label></View>
-        <View style={styles.smallTotals}>
-          <View style={styles.smallTotal}><Text style={styles.number}>0</Text><Label>RUNS</Label></View>
-          <View style={styles.smallTotal}><Text style={styles.number}>0</Text><Label>HEXAGONS</Label></View>
+  return <ScrollView
+    style={styles.screen}
+    contentContainerStyle={[styles.content, {
+      paddingTop: insets.top + 24, paddingBottom: 24 + BAR_RISE,
+      paddingLeft: insets.left + 20, paddingRight: insets.right + 20,
+    }]}
+    showsVerticalScrollIndicator={false}
+  >
+    <View style={styles.header}>
+      <View style={styles.avatar}>
+        {equipped.portrait
+          ? <Image source={{ uri: equipped.portrait }} contentFit="contain" style={styles.avatarImage} accessible={false} />
+          : <Icon name="profile" size={28} color={palette.muted} />}
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Text style={styles.name} numberOfLines={1} maxFontSizeMultiplier={1.3}>{equipped.name ?? 'Зочин гүйгч'}</Text>
+        <Text style={styles.since} numberOfLines={1} maxFontSizeMultiplier={1.3}>{stats.since}</Text>
+      </View>
+    </View>
+
+    <View style={styles.grid}>
+      <Total label="Нийт зай" value={formatKm(stats.totalMeters)} unit="км" background={palette.mist} ink={palette.greenInk} />
+      <Total label="Гүйлт" value={String(stats.runCount)} background={palette.lavender} ink={palette.violetInk} />
+      <Total label="Нутаг" value={String(stats.territoryTotal)} background={palette.sand} ink={palette.coralInk} />
+      <Total label="Хамгийн урт" value={formatKm(stats.longestMeters)} unit="км" background={palette.sage} ink={palette.greenInk} />
+    </View>
+
+    <View style={styles.badges}>
+      <View style={styles.badgesTop}>
+        <Text style={styles.cardTitle}>Шагнал</Text>
+        <Text style={styles.count}>{earned}/{stats.badges.length}</Text>
+      </View>
+      <View style={styles.badgeRow}>
+        {stats.badges.map(badge => <View key={badge.id} style={styles.badge} accessible
+          accessibilityLabel={`${badge.label}: ${badge.earned ? 'авсан' : 'аваагүй'}`}>
+          <Svg width={HEX_W} height={HEX_H}>
+            {badge.earned
+              ? <Polygon points={hexPoints} fill={badge.tone === 'gold' ? palette.gold : palette.mint} />
+              : <Polygon points={hexPoints} fill="none" stroke={palette.muted} strokeWidth={1.5} strokeDasharray="4 3" />}
+          </Svg>
+          <Text style={[styles.badgeLabel, !badge.earned && { color: palette.muted }]} numberOfLines={2}>{badge.label}</Text>
+        </View>)}
+      </View>
+    </View>
+
+    <View style={styles.listHead}>
+      <Text style={styles.cardTitle}>Бүх гүйлт</Text>
+      <Text style={styles.count}>{stats.runCount}</Text>
+    </View>
+    {!stats.runs.length && <Text style={styles.empty}>Гүйлт хийгдээгүй байна. Эхний гүйлтээ хийж нутгаа эзэлээрэй.</Text>}
+    {stats.runs.map(item => {
+      const path = routeThumbnailPath(routes.get(item.id) ?? [], 40, 7);
+      return <Pressable key={item.id} accessibilityRole="button" accessibilityHint="Гүйлтийн дэлгэрэнгүйг нээнэ"
+        onPress={() => router.navigate({ pathname: '/run', params: { runId: item.id } })}
+        style={({ pressed }) => [styles.run, pressed && { opacity: 0.7 }]}>
+        <View style={styles.thumb}>
+          {path
+            ? <Svg width={40} height={40}><Path d={path} stroke={palette.mint} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" fill="none" /></Svg>
+            : <View style={styles.dot} />}
         </View>
-      </View>
-      <Body style={{ fontSize: 12 }}>Real movement. Real progress. Your totals begin with your first recorded run.</Body>
-      <Divider />
-
-      <View style={styles.sectionTitle}><Text style={styles.subtitle}>A work in progress.</Text><Label>LEVEL —</Label></View>
-      <View style={styles.progressTrack} />
-      <View style={styles.progressCaption}><Label>XP UNAVAILABLE</Label><Label>NO SEASON JOINED</Label></View>
-      <SectionRow title="Your other you" detail={equipped.name ? `${equipped.name} equipped · Open ME` : 'Find your runner · Open ME'} icon="runner" onPress={() => router.navigate('/runner')} />
-
-      <Divider />
-      <View style={styles.sectionTitle}><Text style={styles.subtitle}>Small wins. Kept forever.</Text><Label>COLLECTION PREVIEW</Label></View>
-      <View style={styles.collection}>{collection.map(item => <CollectionSeal key={item.kind} {...item} onPress={() => setSheet(item)} />)}</View>
-      <Body style={{ fontSize: 12 }}>No collectibles earned. Tap an emblem to explore what’s ahead.</Body>
-      <Divider />
-
-      <View style={styles.sectionTitle}><Text style={styles.subtitle}>The adventure journal.</Text><Label>HISTORY</Label></View>
-      <View style={styles.timeline}>
-        <View style={styles.timelineRail}><View style={styles.timelineDot} /><View style={styles.timelineLine} /></View>
-        <View style={{ flex: 1, gap: 10 }}><Label>THE FIRST PAGE</Label><Text style={styles.journalTitle}>Nothing behind you.{'\n'}Everything ahead.</Text><Body style={{ fontSize: 13 }}>No runs recorded. Your routes, personal bests, and weekly or monthly trends will begin here.</Body></View>
-      </View>
-      <SectionRow title="Personal bests & favourite routes" detail="Waiting for real run history" icon="flag" />
-      <Action tone="dark" onPress={() => router.navigate('/run')}>Visit the launchpad</Action>
-    </Reveal>
-    <InfoSheet visible={sheet !== null} onClose={() => setSheet(null)} eyebrow="PLAYER / FUTURE EXPERIENCE" title={sheet?.title ?? ''} body={sheet?.body ?? ''} />
-  </Page>;
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={styles.runTitle} numberOfLines={1}>{item.title}</Text>
+          <Text style={styles.runDate} numberOfLines={1}>{item.when}</Text>
+        </View>
+        <View style={{ alignItems: 'flex-end' }}>
+          <Text style={styles.runKm}>{formatKm(item.meters)} <Text style={styles.runUnit}>км</Text></Text>
+          {item.fresh !== null && <Text style={styles.runFresh}>+{item.fresh} нутаг</Text>}
+        </View>
+      </Pressable>;
+    })}
+    {cloud && <Text style={styles.cloud} maxFontSizeMultiplier={1.3}>{cloud}</Text>}
+  </ScrollView>;
 }
 
 const styles = StyleSheet.create({
-  pass: { padding: 24, backgroundColor: palette.mint, borderRadius: 24, borderTopRightRadius: 56, marginBottom: 24 },
-  passTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
-  you: { fontFamily: type.bold, color: palette.ink, fontSize: 80, lineHeight: 94, letterSpacing: -5, marginTop: 12 },
-  passBottom: { flexDirection: 'row', gap: 12, alignItems: 'center', marginBottom: 22 },
-  passTitle: { fontFamily: type.bold, color: palette.ink, fontSize: 19, letterSpacing: -0.7 },
-  passStamp: { width: 54, height: 54, borderWidth: 1, borderColor: '#3B9C83', borderRadius: 18, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '8deg' }] },
-  perforation: { borderTopWidth: 1, borderStyle: 'dashed', borderColor: '#3B9C83', marginHorizontal: -24 },
-  passFoot: { fontSize: 9, letterSpacing: 0.7, color: '#275E4F', marginTop: 14 },
-  totals: { flexDirection: 'row', gap: 20, marginBottom: 18 },
-  distanceBlock: { flex: 1.6, justifyContent: 'center' },
-  distance: { color: palette.ink, fontFamily: type.medium, fontSize: 60, lineHeight: 70, letterSpacing: -3.5 },
-  smallTotals: { flex: 1, gap: 12, borderLeftWidth: 1, borderColor: palette.line, paddingLeft: 18 },
-  smallTotal: { gap: 2 },
-  number: { fontFamily: type.medium, color: palette.ink, fontSize: 26, lineHeight: 29 },
-  sectionTitle: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
-  subtitle: { fontFamily: type.bold, fontSize: 22, lineHeight: 26, color: palette.ink, letterSpacing: -0.9 },
-  progressTrack: { height: 4, borderRadius: 2, backgroundColor: palette.line, marginTop: 22, marginBottom: 12 },
-  progressCaption: { flexDirection: 'row', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' },
-  collection: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 20, marginBottom: 16 },
-  timeline: { flexDirection: 'row', gap: 18, marginTop: 26 },
-  timelineRail: { alignItems: 'center', width: 12 },
-  timelineDot: { width: 10, height: 10, borderRadius: 5, borderWidth: 2, borderColor: palette.greenInk, marginTop: 3 },
-  timelineLine: { width: 1, flex: 1, minHeight: 100, backgroundColor: palette.line, marginTop: 6 },
-  journalTitle: { fontFamily: type.bold, color: palette.ink, fontSize: 24, lineHeight: 28, letterSpacing: -0.7 },
+  screen: { flex: 1, backgroundColor: palette.pearl },
+  content: { gap: 12 },
+  inline: { flexDirection: 'row', alignItems: 'baseline', gap: 4 },
+  header: { height: 64, flexDirection: 'row', alignItems: 'center', gap: 14 },
+  avatar: { width: 64, height: 64, borderRadius: 32, backgroundColor: palette.mist, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  avatarImage: { width: 56, height: 64 },
+  name: { fontFamily: type.textBold, fontSize: 22, lineHeight: 28, color: palette.ink },
+  since: { fontFamily: type.textRegular, fontSize: 13, lineHeight: 18, color: palette.muted },
+
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  total: { flexBasis: '45%', flexGrow: 1, height: 76, borderRadius: 20, paddingHorizontal: 16, justifyContent: 'center', gap: 2 },
+  totalLabel: { fontFamily: type.textMedium, fontSize: 12, lineHeight: 16 },
+  totalValue: { fontFamily: type.number, fontSize: 26, lineHeight: 32, letterSpacing: -0.5, flexShrink: 1 },
+  totalUnit: { fontFamily: type.textMedium, fontSize: 13 },
+
+  badges: { height: 126, borderRadius: 24, backgroundColor: palette.white, borderWidth: 1, borderColor: palette.line, paddingHorizontal: 16, paddingVertical: 14, justifyContent: 'space-between' },
+  badgesTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  cardTitle: { fontFamily: type.textSemibold, fontSize: 15, lineHeight: 20, color: palette.ink },
+  count: { fontFamily: type.number, fontSize: 15, color: palette.muted },
+  badgeRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  badge: { flex: 1, alignItems: 'center', gap: 4 },
+  badgeLabel: { fontFamily: type.textMedium, fontSize: 11, lineHeight: 14, color: palette.ink, textAlign: 'center' },
+
+  listHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 },
+  empty: { fontFamily: type.textRegular, fontSize: 13, lineHeight: 19, color: palette.muted },
+  cloud: { fontFamily: type.textRegular, fontSize: 13, lineHeight: 18, color: palette.muted, textAlign: 'center', marginTop: 8 },
+  run: { height: 56, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  thumb: { width: 40, height: 40, borderRadius: 12, backgroundColor: palette.midnight, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: palette.mint },
+  runTitle: { fontFamily: type.textSemibold, fontSize: 14, lineHeight: 19, color: palette.ink },
+  runDate: { fontFamily: type.textRegular, fontSize: 12, lineHeight: 16, color: palette.muted },
+  runKm: { fontFamily: type.number, fontSize: 15, color: palette.ink },
+  runUnit: { fontFamily: type.textMedium, fontSize: 12, color: palette.muted },
+  runFresh: { fontFamily: type.textMedium, fontSize: 12, lineHeight: 16, color: palette.greenInk },
 });

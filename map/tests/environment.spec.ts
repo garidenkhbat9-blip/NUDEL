@@ -17,7 +17,8 @@ test('all generated styles validate and preserve source, geometry filters and ro
       expect(styled.filter).toEqual(original.filter);
       if (original.type === 'line') expect(styled.paint?.['line-width']).toEqual(original.paint?.['line-width']);
     }
-    if (key.startsWith('normal')) {
+    // The generated base styles are the Neon themes, so the first paint is already Neon.
+    {
       expect(JSON.parse(await readFile(`public/styles/${key.split('-')[1]}.json`, 'utf8'))).toEqual(style);
     }
   }
@@ -63,26 +64,21 @@ test('native and crown family identities agree for every tier, use and ID repres
       }
     }
   }
-  const names = ENVIRONMENT_THEMES['normal-day'].families.map(f => f.name);
+  const names = ENVIRONMENT_THEMES['neon-day'].families.map(f => f.name);
   for (const theme of Object.values(ENVIRONMENT_THEMES)) expect(theme.families.map(f => f.name)).toEqual(names);
 });
 
-test('Normal Day has a cool weighted mix across tiers without changing the other modes', () => {
-  for (const height of [8, 24, 90]) for (const stride of [1, 2, 10]) {
-    const expected = height < 45 ? [.55, 0, .22, .04, .04, .15] : [.3, .07, .37, .08, .03, .15];
-    const counts = Array(6).fill(0);
-    for (let i = 0; i < 10000; i++) counts[materialIndex({ height }, 1100000001 + i * stride, 'normal-day')]++;
-    counts.forEach((count, family) => expect(Math.abs(count / 10000 - expected[family])).toBeLessThan(.01));
-  }
-  expect(materialIndex({ height: 60, min_height: 52 }, 1234, 'normal-day'))
-    .toBe(materialIndex({ height: 8 }, 1234, 'normal-day')); // Elevated low-rise is not a tower.
-  // The original assignments are intentionally retained in Night and Neon.
+test('Neon keeps the original family assignment in every tier', () => {
   for (const [height, slots] of [[8, [0, 5, 1, 3, 0, 4]], [24, [0, 3, 1, 5, 2, 4]], [90, [2, 2, 3, 2, 4, 0]]] as const) {
-    for (const key of ['normal-night', 'neon-day', 'neon-night'] as const) {
+    for (const key of ['neon-day', 'neon-night'] as const) {
       expect(ENVIRONMENT_THEMES[key].familySlots).toBeUndefined();
       for (let id = 0; id < 60; id++) expect(materialIndex({ height }, id, key)).toBe(slots[id % 6]);
     }
   }
+});
+
+test('Normal is gone: only the two Neon themes exist', () => {
+  expect(Object.keys(ENVIRONMENT_THEMES).sort()).toEqual(['neon-day', 'neon-night']);
 });
 
 test('Auto uses Ulaanbaatar time across both daily boundaries', () => {

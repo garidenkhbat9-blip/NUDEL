@@ -137,8 +137,7 @@ body {
   background: #f1f3f4;
 }
 
-.setting-group button,
-#toggle3d {
+.setting-group button {
   min-width: 24px;
   min-height: 24px;
   padding: 10px 12px;
@@ -152,15 +151,67 @@ body {
   flex: 1;
 }
 
-.setting-group button.active,
-#toggle3d[aria-pressed="true"] {
+.setting-group button.active {
   color: #1967d2;
   background: #e8f0fe;
   box-shadow: inset 0 0 0 1px #aecbfa;
 }
 
-#toggle3d[aria-pressed="false"] {
-  background: #f1f3f4;
+/* 3D buildings: a switch, mint when on, grey when off. The whole row is the target. */
+.switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+
+.switch-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.switch-track {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 26px;
+  border-radius: 999px;
+  background: #c4c7c5;
+  transition: background-color 180ms ease;
+}
+
+.switch-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
+  transition: transform 180ms ease;
+}
+
+.switch[aria-checked="true"] .switch-track {
+  background: #70E4C4;
+}
+
+.switch[aria-checked="true"] .switch-thumb {
+  transform: translateX(18px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch-track,
+  .switch-thumb {
+    transition: none;
+  }
 }
 
 .floating-control:focus-visible,
@@ -176,13 +227,16 @@ body {
     background: #f1f3f4;
   }
 
-  .setting-group button:hover,
-  #toggle3d:hover {
+  .setting-group button:hover {
     box-shadow: inset 0 0 0 1px #1967d2;
+  }
+
+  .switch:hover .switch-track {
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 18%);
   }
 }
 
-/* Keep MapLibre's compass and zoom handlers; only change their presentation. */
+/* Keep MapLibre's compass; zoom is by pinch or double-tap (no zoom buttons). */
 #map .maplibregl-ctrl-top-right {
   top: calc(var(--control-top) + 60px);
   right: var(--control-right);
@@ -297,13 +351,6 @@ html[data-visual-mode="neon"] .game-panel {
   max-width: calc(100% - var(--control-right) - max(16px, env(safe-area-inset-left, 0px)) - 64px);
   text-align: center;
   pointer-events: none;
-}
-
-@media (max-width: 700px), (pointer: coarse) {
-  #map .maplibregl-ctrl-zoom-in,
-  #map .maplibregl-ctrl-zoom-out {
-    display: none;
-  }
 }
 
 @media (max-width: 700px) {

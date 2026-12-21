@@ -26,8 +26,7 @@ test('Neon art direction at far, medium and near zoom with stable base volumes',
       map.jumpTo(camera);
     }, camera);
     await settle();
-    for (const [visual, phase] of [['normal', 'day'], ['neon', 'day'], ['neon', 'night']]) {
-      await page.locator(`#visual-${visual}`).click();
+    for (const [visual, phase] of [['neon', 'day'], ['neon', 'night']]) {
       await page.locator(`#time-${phase}`).click();
       await page.evaluate(async () => {
         const { map } = await import('/src/main.ts');
@@ -55,8 +54,7 @@ test('Neon art direction at far, medium and near zoom with stable base volumes',
   await settle();
   await page.locator('#time-day').click();
   const cadence: unknown[] = [];
-  for (const visual of ['normal', 'neon', 'normal', 'neon']) {
-    await page.locator(`#visual-${visual}`).click();
+  for (const visual of ['neon', 'neon']) {
     const result = await page.evaluate(async () => {
       const { map, getBuildingStats } = await import('/src/main.ts');
       const bearing = map.getBearing();

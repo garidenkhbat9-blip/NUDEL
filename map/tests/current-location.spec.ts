@@ -13,7 +13,9 @@ test('bridge beacon anchors, moves smoothly, centers once, survives style reload
   page.on('pageerror', error => errors.push(error.message));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => {
-    (window as any).ReactNativeWebView = { postMessage: () => {
+    // Like the app's WebView: answers ready/request only, ignores other types (e.g. nudel.viewport).
+    (window as any).ReactNativeWebView = { postMessage: (data: string) => {
+      if (!['nudel.location.ready', 'nudel.location.request'].includes(JSON.parse(data).type)) return;
       document.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({
         type: 'nudel.location', version: 1, status: 'locating', location: null,
       }) }));
@@ -342,7 +344,7 @@ test('GPS glow stays bounded from world scale to close 3D zoom', async ({ page }
   expect(yellowCoverage).toBeLessThan(.001);
 });
 
-test('the building around the user lights up, and only for a trustworthy fix inside it', async ({ page }) => {
+test('the building around the user lights up only after steady, precise fixes inside it', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.setViewportSize({ width: 390, height: 844 });
@@ -375,13 +377,22 @@ test('the building around the user lights up, and only for a trustworthy fix ins
         ? map.getPaintProperty('nudel-current-building', 'fill-extrusion-opacity') as number : 0,
       buildings: (await source?.getData())?.features.length ?? 0,
       ring: marker?.ring.visible, circle: marker?.accuracyCircle.visible, radius: marker?.radius,
+      circleColor: marker?.accuracyFill.material.color.getHexString(), circleOpacity: marker?.accuracyFill.material.opacity,
     };
   });
+  const lit = async () => (await state()).opacity > 0 || (await state()).buildings > 0;
 
+  // One or two fixes are not enough; the third in a row lights the building.
+  await send(inside);
+  await send(inside);
+  await page.waitForTimeout(400);
+  expect(await lit()).toBe(false);
   await send(inside);
   await expect.poll(async () => (await state()).opacity).toBeGreaterThan(.3);
   await expect.poll(async () => (await state()).ring).toBe(false);
-  expect(await state()).toMatchObject({ buildings: 1, circle: true });
+  expect(await state()).toMatchObject({ buildings: 1, circle: true, circleColor: '70e4c4' });
+  expect((await state()).circleOpacity).toBeLessThanOrEqual(.12);
+  expect((await state()).circleOpacity).toBeGreaterThan(0);
   expect((await state()).radius).toBeCloseTo(8, 1);
   expect((await state()).opacity).toBeLessThanOrEqual(.81);
 
@@ -389,19 +400,74 @@ test('the building around the user lights up, and only for a trustworthy fix ins
   await page.evaluate(async () => (await import('/src/main.ts')).map.setStyle('/styles/night.json', { diff: false }));
   await expect.poll(async () => (await state()).opacity, { timeout: 20_000 }).toBeGreaterThan(.3);
 
+  // A single jump outside keeps the light; walking out (steady fixes outside) turns it off.
   await send(outside);
+  await page.waitForTimeout(400);
+  expect((await state()).buildings).toBe(1);
+  for (let i = 0; i < 9; i += 1) await send(outside);
   await expect.poll(async () => (await state()).buildings).toBe(0);
   await expect.poll(async () => (await state()).ring).toBe(true);
   expect((await state()).opacity).toBe(0);
 
-  await send(inside);
+  for (let i = 0; i < 10; i += 1) await send(inside);
   await expect.poll(async () => (await state()).opacity).toBeGreaterThan(.3);
   // The map briefly prefers a precise fix over a vague one, so wait that window out.
   await page.waitForTimeout(3200);
+  // Up to 40 m the building stays lit...
   await send(inside, 35);
-  await expect.poll(async () => (await state()).buildings).toBe(0);
   await expect.poll(async () => (await state()).radius).toBeCloseTo(35, 0);
+  expect((await state()).buildings).toBe(1);
+  await page.waitForTimeout(3200);
+  // ...beyond it the light goes off.
+  await send(inside, 45);
+  await expect.poll(async () => (await state()).buildings).toBe(0);
+  await expect.poll(async () => (await state()).radius).toBeCloseTo(45, 0);
   expect(errors).toEqual([]);
+});
+
+test('the accuracy circle is the accuracy radius in meters at every zoom', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => { (window as any).ReactNativeWebView = { postMessage: () => {} }; });
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(async () => (await import('/src/main.ts')).map.isStyleLoaded())).toBe(true);
+  await page.evaluate(() => {
+    window.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'nudel.location', version: 1, status: 'ready',
+      location: { longitude: 106.9176, latitude: 47.9189, accuracy: 20, timestamp: Date.now() } }) }));
+  });
+  await expect.poll(() => page.evaluate(async () => {
+    const module = ((await import('/src/main.ts')).map.getLayer('nudel-current-location') as any)?.implementation?.module;
+    return module ? Math.round(module.radius) : null;
+  })).toBe(20);
+  await page.evaluate(async () => {
+    const { map } = await import('/src/main.ts');
+    const layer = map.getLayer('nudel-current-location') as any;
+    const { accuracyCircle, root } = layer.implementation.module;
+    const scene = layer.implementation.scene;
+    const draw = scene.onBeforeRender;
+    scene.onBeforeRender = (...args: any[]) => {
+      draw(...args);
+      const camera = args[2];
+      const centre = accuracyCircle.localToWorld(root.position.clone().set(0, 0, 0)).project(camera);
+      const edge = accuracyCircle.localToWorld(root.position.clone().set(1, 0, 0)).project(camera);
+      const canvas = map.getCanvas();
+      (window as any).circleMetrics = { zoom: map.getZoom(),
+        pixels: Math.hypot((edge.x - centre.x) * canvas.clientWidth / 2, (edge.y - centre.y) * canvas.clientHeight / 2) };
+    };
+  });
+  for (const zoom of [15, 17, 19]) {
+    const expected = await page.evaluate(async zoom => {
+      const { map } = await import('/src/main.ts');
+      map.jumpTo({ center: [106.9176, 47.9189], zoom, pitch: 0, bearing: 0 });
+      // 20 m east, measured on the map's own projection.
+      const step = 20 / (111_320 * Math.cos(47.9189 * Math.PI / 180));
+      const a = map.project([106.9176, 47.9189]);
+      const b = map.project([106.9176 + step, 47.9189]);
+      return Math.hypot(b.x - a.x, b.y - a.y);
+    }, zoom);
+    await expect.poll(() => page.evaluate(() => (window as any).circleMetrics?.zoom)).toBeCloseTo(zoom, 2);
+    const { pixels } = await page.evaluate(() => (window as any).circleMetrics);
+    expect(Math.abs(pixels - expected) / expected).toBeLessThan(.03);
+  }
 });
 
 test('only the building around the point is copied, joined across tiles with its courtyard open', async () => {

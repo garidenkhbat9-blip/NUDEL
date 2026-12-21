@@ -10,7 +10,6 @@ test('world themes stay synchronized through zoom, Auto, capture and style reloa
   });
   await page.clock.setFixedTime(new Date('2026-10-26T04:00:00Z')); // Noon in Ulaanbaatar.
   await page.goto('/');
-  await expect(page.locator('#visual-normal')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#time-auto')).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => page.evaluate(async () => {
     const { map, getBuildingStats } = await import('/src/main.ts');
@@ -32,8 +31,7 @@ test('world themes stay synchronized through zoom, Auto, capture and style reloa
     }, zoom);
     await expect.poll(() => page.evaluate(async () => (await import('/src/main.ts')).getBuildingStats()?.settled), { timeout: 60_000 }).toBe(true);
     const before = await page.evaluate(async () => (await import('/src/main.ts')).getBuildingStats()!.updates);
-    for (const visual of ['normal', 'neon']) {
-      await page.locator(`#visual-${visual}`).click();
+    for (const visual of ['neon']) {
       for (const phase of ['day', 'night']) {
         await page.locator(`#time-${phase}`).click();
         await page.evaluate(async () => {
@@ -84,8 +82,6 @@ test('world themes stay synchronized through zoom, Auto, capture and style reloa
   await page.locator('#time-day').click();
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(page.locator('html')).toHaveAttribute('data-phase', 'day');
-  await page.locator('#visual-normal').click();
-
   const cameraBefore = await page.evaluate(async () => {
     const { map } = await import('/src/main.ts');
     return [map.getCenter().toArray(), map.getZoom(), map.getPitch(), map.getBearing()];
@@ -109,7 +105,7 @@ test('world themes stay synchronized through zoom, Auto, capture and style reloa
       treeCount: ['runub-trees', 'runub-forest-trees'].filter(id => !!map.getLayer(id)).length };
   });
   expect(restored.camera).toEqual(cameraBefore); expect(restored.unique).toBe(true); expect(restored.treeCount).toBe(2);
-  expect(restored.background).toBe(ENVIRONMENT_THEMES['normal-day'].ground.base);
+  expect(restored.background).toBe(ENVIRONMENT_THEMES['neon-day'].ground.base);
   expect(restored.roofOpacity).toBe(1);
   await expect(page.locator('#time-day')).toHaveAttribute('aria-pressed', 'true');
   await page.screenshot({ path: info.outputPath('restored-day.png') });

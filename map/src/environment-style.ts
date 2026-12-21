@@ -10,7 +10,6 @@ const subtype: ExpressionSpecification = ['coalesce', ['get', 'subclass'], ''];
 // Keep these semantics shared between the offline generator and live switching.
 export function environmentPaint(layer: LayerSpecification, key: EnvironmentKey): Record<string, unknown> {
   const t = ENVIRONMENT_THEMES[key];
-  const neon = key.startsWith('neon');
   const night = key.endsWith('night');
   const source = 'source-layer' in layer ? layer['source-layer'] : '';
   const id = layer.id;
@@ -68,7 +67,7 @@ export function environmentPaint(layer: LayerSpecification, key: EnvironmentKey)
       const arterial: ExpressionSpecification = ['match', category, ['motorway', 'trunk', 'primary', 'secondary'], true, false];
       return {
         'line-color': hatching ? t.road.marking : casing
-          ? (neon ? ['case', arterial, night ? '#69DBED' : '#64CBDD', t.road.casing] : t.road.casing) : [
+          ? ['case', arterial, night ? '#69DBED' : '#64CBDD', t.road.casing] : [
           'case', ['==', ['get', 'surface'], 'unpaved'], t.ground.soil,
           ['match', category,
             ['motorway', 'trunk', 'primary'], t.road.major,
@@ -76,10 +75,10 @@ export function environmentPaint(layer: LayerSpecification, key: EnvironmentKey)
             ['path', 'pedestrian', 'pier', 'steps'], t.road.pedestrian,
             ['rail', 'transit'], t.road.rail, t.road.residential],
         ],
-        'line-opacity': neon && casing
+        'line-opacity': casing
           ? ['interpolate', ['linear'], ['zoom'], 12, .30, 16, night ? .88 : .75, 19, night ? .82 : .68]
-          : casing ? .75 : hatching ? .5 : .95,
-        'line-blur': neon && casing ? (night ? .55 : .3) : 0,
+          : hatching ? .5 : .95,
+        'line-blur': casing ? (night ? .55 : .3) : 0,
       };
     }
     if (source === 'waterway') return { 'line-color': t.water.river, 'line-opacity': .9 };

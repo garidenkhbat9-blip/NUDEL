@@ -39,10 +39,11 @@ test('the territory module loads and works under a UTF-8-only TextDecoder', asyn
     const { routeToCells } = await load('export * from "./src/territory/cells";');
     const cells = routeToCells([
       { latitude: 47.9189, longitude: 106.9176 },
-      { latitude: 47.9189, longitude: 106.9276 },
+      // ~300 m: inside the gap-fill limit at resolution 12.
+      { latitude: 47.9189, longitude: 106.9216 },
     ]);
     assert.ok(cells.length > 2);
-    assert.ok(cells.every(cell => /^8a[0-9a-f]{13}$/.test(cell)));
+    assert.ok(cells.every(cell => /^8c[0-9a-f]{13}$/.test(cell)));
   } finally {
     globalThis.TextDecoder = NativeTextDecoder;
   }

@@ -73,7 +73,6 @@ test('details survive threshold sweeps and very close zoom with offscreen ground
     const { map, getBuildingStats } = await import('/src/main.ts');
     return map.areTilesLoaded() && getBuildingStats()?.settled && (getBuildingStats()?.crowns ?? 0) > 0;
   }), { timeout: 60_000 }).toBe(true);
-  await page.locator('#visual-normal').click();
   const focus = await page.evaluate(async () => {
     const { getBuildingSelection } = await import('/src/main.ts');
     return getBuildingSelection().filter(item => item.crown && item.height >= 30 && item.height <= 60)
@@ -102,7 +101,7 @@ test('details survive threshold sweeps and very close zoom with offscreen ground
         const screen = chosen && map.project(chosen.center);
         return {
           stats: getBuildingStats(), selected: !!chosen, crown: chosen?.crown,
-          family: chosen?.family, dayFamily: chosen?.dayFamily,
+          family: chosen?.family,
           groundOffscreen: !!screen && (screen.x < -64 || screen.x > 1504 || screen.y < -64 || screen.y > 1064),
           baseVisible: map.queryRenderedFeatures({ layers: ['runub-building-base'] }).length > 0,
         };
@@ -111,7 +110,6 @@ test('details survive threshold sweeps and very close zoom with offscreen ground
       expect(sample.selected).toBe(true);
       expect(sample.crown).toBe(true);
       expect(sample.family).toBe(focus.family);
-      expect(sample.dayFamily).toBe(focus.dayFamily);
       expect(sample.stats!.culledMeshes).toBe(0);
       expect(sample.stats!.drawCalls).toBeLessThanOrEqual(6);
       expect(Object.values(sample.stats!.tiers).reduce((sum, count) => sum + count, 0)).toBe(sample.stats!.detailed);

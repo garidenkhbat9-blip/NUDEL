@@ -13,7 +13,7 @@ const ROUTE_SOURCE_ID = 'nudel-recorded-route';
 const ROUTE_LAYER_ID = 'nudel-recorded-route-line';
 const PIN_PIXELS = 50;
 const MARKER_MIN_ZOOM = 4;
-const ACCURACY_COLOR = '#4a90e2';
+const ACCURACY_COLOR = '#70E4C4';
 type Coordinate = [number, number];
 
 function roofHeight(map: Map, point: Coordinate, screen: ReturnType<Map['project']>) {
@@ -207,7 +207,7 @@ class LocationBeacon implements LayerModule {
     const circle = visibility * MathUtils.smoothstep(zoom, 12, 14);
     this.accuracyCircle.visible = circle > 0 && this.radius > 0;
     this.accuracyCircle.scale.setScalar(Math.max(this.radius, .01));
-    this.accuracyFill.material.opacity = .16 * circle;
+    this.accuracyFill.material.opacity = .12 * circle;
     this.accuracyEdge.material.opacity = .55 * circle;
     this.ring.scale.setScalar(Math.min(groundScale * 12, 144));
     this.ring.material.opacity = .5 * effects;
@@ -244,7 +244,8 @@ export function installCurrentLocation(
   map: Map,
   showStatus: (message: string) => void,
   recenterView: Required<Pick<CameraOptions, 'zoom' | 'pitch' | 'bearing'>>,
-  onTerritory?: (cells: string[], fresh: string[]) => void,
+  onTerritory?: (cells: string[], fresh: string[], others?: string[]) => void,
+  onHostConnected?: (post: (message: object) => void) => void,
 ) {
   let beacon: LocationBeacon | undefined;
   let layer: ModuleLayer | undefined;
@@ -350,7 +351,7 @@ export function installCurrentLocation(
   }, coordinates => {
     recordedRoute = coordinates;
     renderRoute();
-  }, onTerritory);
+  }, onTerritory, onHostConnected);
   function dispose() {
     location.stop();
     building.dispose();

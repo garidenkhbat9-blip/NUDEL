@@ -13,7 +13,6 @@ test('record building identities, isolation combinations and tree sources', asyn
   }), { timeout: 90_000 }).toBe(true);
   await settle();
   await page.locator('#time-day').click();
-  await page.locator('#visual-normal').click();
   const identities: unknown[] = [];
   for (const zoom of [14, 15, 16, 17, 16, 15, 14]) {
     await page.evaluate(async zoom => {
@@ -30,11 +29,11 @@ test('record building identities, isolation combinations and tree sources', asyn
         projection: map.getProjection(), layers: map.getStyle().layers.filter(l => /building/.test(l.id)),
         features: features.map(f => ({ id: f.id, properties: f.properties, geometry: f.geometry,
           seed: buildingSeed(f.properties, f.id),
-          families: ['normal-day', 'normal-night', 'neon-day', 'neon-night'].map(k => materialIndex(f.properties, f.id, k as any)),
+          families: ['neon-day', 'neon-night'].map(k => materialIndex(f.properties, f.id, k as any)),
           walls: f.geometry.type === 'Polygon' ? f.geometry.coordinates.map(r => [r.length, facadeRing(r).length]) : [] })) };
     });
     identities.push(sample);
-    await page.screenshot({ path: info.outputPath(`normal-day-z${zoom}-${identities.length}.png`) });
+    await page.screenshot({ path: info.outputPath(`neon-day-z${zoom}-${identities.length}.png`) });
   }
   await page.evaluate(async () => (await import('/src/main.ts')).map.jumpTo({ zoom: 16 }));
   await settle();

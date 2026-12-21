@@ -8,9 +8,8 @@ const ROOT = process.env.GLITCH_DIR ?? 'test-results/building-glitch';
 const OUT = `${ROOT}/${LABEL}`;
 const VIEW = { center: [106.9176, 47.9189] as [number, number], zoom: 16.8, pitch: 62, bearing: -15 };
 const MODES = [
-  { name: 'normal-day', buttons: ['#visual-normal', '#time-day'] },
-  { name: 'normal-night', buttons: ['#visual-normal', '#time-night'] },
-  { name: 'neon-night', buttons: ['#visual-neon', '#time-night'] },
+  { name: 'neon-day', buttons: ['#time-day'] },
+  { name: 'neon-night', buttons: ['#time-night'] },
 ] as const;
 
 type Stats = { detailed: number; facadeWalls: number; settled: boolean; updating: boolean };
@@ -152,7 +151,7 @@ test('building flicker and pop-in metrics', async ({ page }) => {
   writeFileSync(`${OUT}/metrics.json`, JSON.stringify(metrics, null, 2));
   // When a "before" baseline exists, the settled city must look the same.
   const baseline = `${ROOT}/before`;
-  if (LABEL !== 'before' && existsSync(`${baseline}/normal-day-still.png`)) {
+  if (LABEL !== 'before' && existsSync(`${baseline}/neon-day-still.png`)) {
     for (const mode of MODES) {
       const same = await changed(page, readFileSync(`${baseline}/${mode.name}-still.png`),
         readFileSync(`${OUT}/${mode.name}-still.png`), 90, `${OUT}/${mode.name}-vs-before-mask.png`);

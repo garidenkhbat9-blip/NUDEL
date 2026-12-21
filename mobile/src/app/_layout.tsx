@@ -1,16 +1,23 @@
 import { useEffect } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { useFonts, SpaceGrotesk_400Regular, SpaceGrotesk_500Medium, SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk';
+import { GolosText_400Regular, GolosText_500Medium, GolosText_600SemiBold, GolosText_700Bold } from '@expo-google-fonts/golos-text';
 import * as SplashScreen from 'expo-splash-screen';
 import AppTabs from '@/components/app-tabs';
 import { palette } from '@/theme/tokens';
 import '@/location/background-location-task';
+import { startCloudSync } from '@/sync/activity-sync';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout() {
-  const [loaded, error] = useFonts({ SpaceGrotesk_400Regular, SpaceGrotesk_500Medium, SpaceGrotesk_700Bold });
+  const [loaded, error] = useFonts({
+    SpaceGrotesk_400Regular, SpaceGrotesk_500Medium, SpaceGrotesk_700Bold,
+    GolosText_400Regular, GolosText_500Medium, GolosText_600SemiBold, GolosText_700Bold,
+  });
   useEffect(() => { if (loaded || error) SplashScreen.hideAsync().catch(() => {}); }, [loaded, error]);
+  // Runs are recorded only in the mobile app, so the web build never signs in.
+  useEffect(() => { if (Platform.OS !== 'web') startCloudSync(); }, []);
   // Web can render readable fallback text while fonts load, including during SSR.
   // Native keeps its splash until fonts settle to avoid a layout flash.
   if (!loaded && !error && Platform.OS !== 'web') return null;

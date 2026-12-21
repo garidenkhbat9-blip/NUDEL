@@ -51,8 +51,7 @@ test('world art direction at fixed city, district, park and river cameras', asyn
     });
     observations.push({ camera, ...schema });
     console.log('World camera:', camera.name, JSON.stringify({ stats: schema.stats, features: schema.features }));
-    for (const visual of camera.name === 'central' ? ['normal', 'neon'] : ['normal']) {
-      await page.locator(`#visual-${visual}`).click();
+    for (const visual of ['neon']) {
       for (const phase of ['day', 'night']) {
         await page.locator(`#time-${phase}`).click();
         await page.evaluate(async () => {
@@ -63,7 +62,6 @@ test('world art direction at fixed city, district, park and river cameras', asyn
       }
     }
     if (camera.name === 'central') {
-      await page.locator('#visual-normal').click();
       await page.locator('#time-day').click();
       const cadence = await page.evaluate(async () => {
         const { map } = await import('/src/main.ts');

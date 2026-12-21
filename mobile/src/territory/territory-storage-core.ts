@@ -1,5 +1,5 @@
 import type { RunSqlConnection, RunSqlDatabase } from '@/location/run-storage-core';
-import { routeToCells, type TerritoryPoint } from './cells';
+import { routeToCells, TERRITORY_RESOLUTION, type TerritoryPoint } from './cells';
 
 /**
  * Additive migration: only new tables, created if missing, so existing runs
@@ -20,6 +20,10 @@ export const TERRITORY_DATABASE_SCHEMA = `
     captured_at INTEGER NOT NULL,
     cells TEXT NOT NULL,
     fresh TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS territory_meta (
+    key TEXT PRIMARY KEY NOT NULL,
+    value TEXT NOT NULL
   );
 `;
 
@@ -120,6 +124,57 @@ export async function captureRunTerritory(
   return result.value;
 }
 
+/**
+ * One-off rebuild when the territory resolution changes. Throws away the
+ * territory tables and counts every completed run again from its route points,
+ * oldest first, so "fresh" still means "first reached by this run". Runs and
+ * route points are only read. The resolution is recorded in territory_meta, so
+ * once it matches this does nothing. Returns whether a rebuild ran.
+ */
+export async function migrateTerritoryResolution(
+  database: RunSqlDatabase,
+  resolution = TERRITORY_RESOLUTION,
+): Promise<boolean> {
+  let rebuilt = false;
+  await database.withExclusiveTransactionAsync(async transaction => {
+    const stored = await transaction.getFirstAsync<{ value: string }>(
+      "SELECT value FROM territory_meta WHERE key = 'resolution'",
+    );
+    if (stored?.value === String(resolution)) return;
+
+    const previous = new Map((await transaction.getAllAsync<{ run_id: string; captured_at: number }>(
+      'SELECT run_id, captured_at FROM territory_run_captures',
+    )).map(row => [row.run_id, row.captured_at]));
+    const runs = await transaction.getAllAsync<{ id: string; started_at: number; ended_at: number | null }>(
+      `SELECT id, started_at, ended_at FROM runs WHERE status = 'completed'
+       ORDER BY COALESCE(ended_at, started_at) ASC, started_at ASC`,
+    );
+
+    await transaction.runAsync('DELETE FROM territory_run_captures');
+    await transaction.runAsync('DELETE FROM territory_cells_local');
+    for (const run of runs) {
+      const route = await transaction.getAllAsync<TerritoryPoint>(
+        `SELECT latitude, longitude FROM route_points
+         WHERE run_id = ? ORDER BY timestamp ASC, id ASC`,
+        run.id,
+      );
+      const capturedAt = previous.get(run.id) ?? run.ended_at ?? run.started_at;
+      const cells = routeToCells(route, resolution);
+      const fresh = await upsertTerritoryCells(transaction, cells, capturedAt);
+      await transaction.runAsync(
+        'INSERT INTO territory_run_captures (run_id, captured_at, cells, fresh) VALUES (?, ?, ?, ?)',
+        run.id, capturedAt, JSON.stringify(cells), JSON.stringify(fresh),
+      );
+    }
+    await transaction.runAsync(
+      "INSERT OR REPLACE INTO territory_meta (key, value) VALUES ('resolution', ?)",
+      String(resolution),
+    );
+    rebuilt = true;
+  });
+  return rebuilt;
+}
+
 /** A run's stored capture, or null if it was never counted. Changes nothing. */
 export async function getRunTerritory(
   database: RunSqlConnection,
@@ -129,4 +184,10 @@ export async function getRunTerritory(
     'SELECT run_id, cells, fresh FROM territory_run_captures WHERE run_id = ?', runId,
   );
   return row ? fromRow(row, await countCells(database)) : null;
+}
+
+/** Every cell captured on this device. Read-only. */
+export async function listLocalTerritoryCells(connection: RunSqlConnection): Promise<string[]> {
+  const rows = await connection.getAllAsync<{ h3: string }>('SELECT h3 FROM territory_cells_local');
+  return rows.map(row => row.h3);
 }

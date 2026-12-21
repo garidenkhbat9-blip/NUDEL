@@ -7,26 +7,42 @@ const FILL_ID = 'nudel-territory-fill';
 const LINE_ID = 'nudel-territory-line';
 const FRESH_FILL_ID = 'nudel-territory-fresh-fill';
 const FRESH_LINE_ID = 'nudel-territory-fresh-line';
+const OTHERS_SOURCE_ID = 'nudel-territory-others';
+const OTHERS_FILL_ID = 'nudel-territory-others-fill';
+const OTHERS_LINE_ID = 'nudel-territory-others-line';
 
 const MINT = '#70E4C4';
 const GOLD = '#F5CB74';
+/** Other runners' cells: a quiet coral wash, always under your own mint. */
+const CORAL = '#F6BF9F';
+const OTHERS_FILL = .22;
+const OTHERS_LINE_OPACITY = .7;
 const FRESH_MS = 2000;
 const FRESH_FILL_PEAK = .55;
 const FRESH_LINE_PEAK = 1;
+/** Res 12 cells (~20 m) are only legible close in: hidden, and never tiled, below this. */
+const MIN_ZOOM = 15;
+/** A hairline border, so thousands of small cells read as ground, not as a grid. */
+const LINE_WIDTH = .5;
 
 type TerritoryProperties = { fresh: boolean };
 type TerritoryData = FeatureCollection<Polygon, TerritoryProperties>;
+type OthersData = FeatureCollection<Polygon>;
 type Look = { fill: number; line: string; lineOpacity: number; blur: number };
 
 // Mint stays the territory colour in every mode; only contrast is tuned to the ground.
 const LOOKS: Record<EnvironmentKey, Look> = {
-  'normal-day': { fill: .22, line: '#4FCBA9', lineOpacity: .85, blur: 0 },
-  'normal-night': { fill: .18, line: MINT, lineOpacity: .7, blur: 0 },
   'neon-day': { fill: .2, line: '#4FCBA9', lineOpacity: .85, blur: .3 },
   'neon-night': { fill: .2, line: MINT, lineOpacity: .8, blur: .6 },
 };
 
 const empty = (): TerritoryData => ({ type: 'FeatureCollection', features: [] });
+
+function cellPolygon(cell: string, cellToBoundary: typeof import('h3-js').cellToBoundary): Polygon {
+  const ring = cellToBoundary(cell, true);
+  ring.push(ring[0]);
+  return { type: 'Polygon', coordinates: [ring] };
+}
 
 /**
  * Owned H3 territory, drawn under roads and buildings so it never covers the
@@ -35,6 +51,9 @@ const empty = (): TerritoryData => ({ type: 'FeatureCollection', features: [] })
  */
 export function installTerritory(map: Map, themeKey: () => EnvironmentKey) {
   let data = empty();
+  let others: OthersData = { type: 'FeatureCollection', features: [] };
+  /** Last `others` list received; a message without the field keeps it. */
+  let othersCells: readonly string[] = [];
   let styleReady = map.isStyleLoaded();
   let glow = 0;
   let glowStarted = 0;
@@ -66,27 +85,46 @@ export function installTerritory(map: Map, themeKey: () => EnvironmentKey) {
   }
 
   function addLayers() {
-    if (!styleReady || !data.features.length) return;
+    if (!styleReady) return;
+    addOthers();
+    addOwn();
+  }
+
+  /** Others go directly under your own cells, or where yours will go. */
+  function addOthers() {
+    const source = map.getSource(OTHERS_SOURCE_ID) as GeoJSONSource | undefined;
+    if (source) { source.setData(others); return; }
+    if (!others.features.length) return;
+    map.addSource(OTHERS_SOURCE_ID, { type: 'geojson', data: others, tolerance: 0 });
+    const before = map.getLayer(FILL_ID) ? FILL_ID : beforeId();
+    map.addLayer({ id: OTHERS_FILL_ID, type: 'fill', source: OTHERS_SOURCE_ID, minzoom: MIN_ZOOM,
+      paint: { 'fill-color': CORAL, 'fill-opacity': OTHERS_FILL, 'fill-antialias': true } }, before);
+    map.addLayer({ id: OTHERS_LINE_ID, type: 'line', source: OTHERS_SOURCE_ID, minzoom: MIN_ZOOM,
+      layout: { 'line-join': 'round' },
+      paint: { 'line-color': CORAL, 'line-opacity': OTHERS_LINE_OPACITY, 'line-width': LINE_WIDTH } }, before);
+  }
+
+  function addOwn() {
     const source = map.getSource(SOURCE_ID) as GeoJSONSource | undefined;
     if (source) { source.setData(data); return; }
+    if (!data.features.length) return;
     map.addSource(SOURCE_ID, { type: 'geojson', data, tolerance: 0 });
     const before = beforeId();
     const look = LOOKS[themeKey()];
     const fresh = ['==', ['get', 'fresh'], true] as ['==', ['get', string], boolean];
-    map.addLayer({ id: FILL_ID, type: 'fill', source: SOURCE_ID,
+    map.addLayer({ id: FILL_ID, type: 'fill', source: SOURCE_ID, minzoom: MIN_ZOOM,
       paint: { 'fill-color': MINT, 'fill-opacity': look.fill, 'fill-antialias': true } }, before);
-    map.addLayer({ id: LINE_ID, type: 'line', source: SOURCE_ID,
+    map.addLayer({ id: LINE_ID, type: 'line', source: SOURCE_ID, minzoom: MIN_ZOOM,
       layout: { 'line-join': 'round' },
       paint: { 'line-color': look.line, 'line-opacity': look.lineOpacity, 'line-blur': look.blur,
-        'line-width': ['interpolate', ['linear'], ['zoom'], 12, .4, 15, .8, 18, 1.4] } }, before);
-    map.addLayer({ id: FRESH_FILL_ID, type: 'fill', source: SOURCE_ID, filter: fresh,
+        'line-width': LINE_WIDTH } }, before);
+    map.addLayer({ id: FRESH_FILL_ID, type: 'fill', source: SOURCE_ID, filter: fresh, minzoom: MIN_ZOOM,
       paint: { 'fill-color': GOLD, 'fill-opacity': FRESH_FILL_PEAK * glow,
         'fill-opacity-transition': { duration: 0 } } }, before);
-    map.addLayer({ id: FRESH_LINE_ID, type: 'line', source: SOURCE_ID, filter: fresh,
+    map.addLayer({ id: FRESH_LINE_ID, type: 'line', source: SOURCE_ID, filter: fresh, minzoom: MIN_ZOOM,
       layout: { 'line-join': 'round' },
       paint: { 'line-color': GOLD, 'line-opacity': FRESH_LINE_PEAK * glow,
-        'line-opacity-transition': { duration: 0 }, 'line-blur': 1.5,
-        'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.5, 15, 2.5, 18, 4] } }, before);
+        'line-opacity-transition': { duration: 0 }, 'line-width': LINE_WIDTH } }, before);
   }
 
   function stopGlow() {
@@ -120,7 +158,8 @@ export function installTerritory(map: Map, themeKey: () => EnvironmentKey) {
     glowTimer = setTimeout(step, 33);
   }
 
-  async function setTerritory(cells: readonly string[], fresh: readonly string[]) {
+  async function setTerritory(cells: readonly string[], fresh: readonly string[], othersList?: readonly string[]) {
+    if (othersList) othersCells = othersList;
     const current = ++request;
     const { cellToBoundary, isValidCell } = await import('h3-js');
     if (current !== request) return;
@@ -130,18 +169,20 @@ export function installTerritory(map: Map, themeKey: () => EnvironmentKey) {
     for (const cell of cells) {
       if (seen.has(cell) || !isValidCell(cell)) continue;
       seen.add(cell);
-      const ring = cellToBoundary(cell, true);
-      ring.push(ring[0]);
       features.push({ type: 'Feature', properties: { fresh: freshSet.has(cell) },
-        geometry: { type: 'Polygon', coordinates: [ring] } });
+        geometry: cellPolygon(cell, cellToBoundary) });
     }
     data = { type: 'FeatureCollection', features };
-    if (!features.length) {
-      stopGlow();
-      (map.getSource(SOURCE_ID) as GeoJSONSource | undefined)?.setData(data);
-      return;
+    // A cell that is yours shows only as yours.
+    const otherFeatures: OthersData['features'] = [];
+    for (const cell of othersCells) {
+      if (seen.has(cell) || !isValidCell(cell)) continue;
+      seen.add(cell);
+      otherFeatures.push({ type: 'Feature', properties: {}, geometry: cellPolygon(cell, cellToBoundary) });
     }
+    others = { type: 'FeatureCollection', features: otherFeatures };
     addLayers();
+    if (!features.length) { stopGlow(); return; }
     if (features.some(feature => feature.properties.fresh)) startGlow();
     else stopGlow();
   }
@@ -165,8 +206,8 @@ export function installTerritory(map: Map, themeKey: () => EnvironmentKey) {
   });
 
   return {
-    setTerritory: (cells: readonly string[], fresh: readonly string[]) => {
-      void setTerritory(cells, fresh).catch(error => console.warn('[NUDEL territory unavailable]', error));
+    setTerritory: (cells: readonly string[], fresh: readonly string[], others?: readonly string[]) => {
+      void setTerritory(cells, fresh, others).catch(error => console.warn('[NUDEL territory unavailable]', error));
     },
     applyTheme,
   };

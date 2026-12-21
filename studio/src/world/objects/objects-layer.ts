@@ -1,0 +1,361 @@
+import {
+  Box3, Box3Helper, BufferGeometry, Color, Float32BufferAttribute, Group, Line, LineBasicMaterial,
+  Mesh, MeshBasicMaterial, PMREMGenerator, RingGeometry, SphereGeometry, Vector3, WebGLRenderer, type Object3D,
+} from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import type { CustomRenderMethodInput, Map as MlMap } from "maplibre-gl";
+import { ModuleLayer, localPosition, type LayerModule, type ModuleContext } from "maplibre-landmarks";
+import type { Origin } from "maplibre-landmarks";
+import { instantiate, type ModelCache } from "./asset-loader";
+import { placedSize, type PlacedObject } from "./model";
+import { pickNearest, projectPoint, type PickCandidate } from "./screen-pick";
+import { defaultModuleSettings, isModuleAsset, moduleById, type ModuleRuntime } from "../modules/registry";
+import type { AtmosphereMode } from "../modules/vendor/types/modules";
+
+const SELECT_COLOR = new Color("#4FD8EB");
+const hitBox = new Box3();
+const hitCentre = new Vector3();
+const hitSize = new Vector3();
+const DEG = Math.PI / 180;
+
+interface Node {
+  object: PlacedObject;
+  holder: Group;
+  /** Footprint in metres at scale 1, once known. */
+  size?: [number, number, number];
+  /** Live module (built-in NUDEL scene), when this placement is one. */
+  runtime?: ModuleRuntime;
+  /** Settings the runtime was built with (preset, route); a change rebuilds it. */
+  builtKey?: string;
+  appliedAtmosphere?: AtmosphereMode;
+  appliedSpeed?: number;
+}
+
+/** What, if changed, needs the module's scene rebuilt (its code reads these only at creation). */
+const buildKey = (o: PlacedObject) => JSON.stringify([o.module?.preset ?? 0, o.module?.route ?? null]);
+
+/** Mercator helpers matching maplibre-landmarks (unit square world, metres via scale at latitude). */
+const mercX = (lng: number) => (180 + lng) / 360;
+const mercY = (lat: number) => (180 - (180 / Math.PI) * Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360))) / 360;
+const unitsPerMetre = (lat: number) => 1 / (2 * Math.PI * 6371008.8 * Math.cos(lat * DEG));
+
+class ObjectsModule implements LayerModule {
+  readonly root = new Group();
+  readonly nodes = new Map<string, Node>();
+  selectedId: string | null = null;
+  context?: ModuleContext;
+  mapAtmosphere: AtmosphereMode = "day";
+  /** While a route is edited, its pins are the handles: hide the resize handle and outline. */
+  routeEditing = false;
+  onModelError?: (object: PlacedObject, error: unknown) => void;
+  onModuleSize?: (assetId: string, size: [number, number, number]) => void;
+  onBuilt?: (objectId: string) => void;
+  private envReady = false;
+  private lastFrame = 0;
+  private readonly started = performance.now();
+
+  private readonly selection = new Group();
+  private readonly ring: Mesh;
+  private readonly stem: Line;
+  private readonly box = new Box3();
+  private readonly boxHelper: Box3Helper;
+  private readonly handle: Mesh;
+  private readonly cache: ModelCache;
+  /** Origin of the last frame, to turn scene metres back into mercator for hit tests. */
+  lastOrigin?: Origin;
+  /** Scene position of the resize handle when one is shown. */
+  readonly handlePosition = new Vector3();
+  handleVisible = false;
+
+  constructor(cache: ModelCache) {
+    this.cache = cache;
+    const overlay = { color: SELECT_COLOR, transparent: true, depthTest: false, depthWrite: false };
+    this.ring = new Mesh(new RingGeometry(0.86, 1, 64), new MeshBasicMaterial({ ...overlay, opacity: 0.9, side: 2 }));
+    this.ring.rotation.x = -Math.PI / 2;
+    this.stem = new Line(
+      new BufferGeometry().setAttribute("position", new Float32BufferAttribute([0, 0, 0, 0, 1, 0], 3)),
+      new LineBasicMaterial({ ...overlay, opacity: 0.7 }),
+    );
+    this.boxHelper = new Box3Helper(this.box, SELECT_COLOR);
+    Object.assign(this.boxHelper.material as LineBasicMaterial, { transparent: true, opacity: 0.85, depthTest: false });
+    this.handle = new Mesh(new SphereGeometry(1, 16, 12), new MeshBasicMaterial({ ...overlay, color: 0xffffff }));
+    for (const o of [this.ring, this.stem, this.boxHelper, this.handle]) o.renderOrder = 10;
+    this.selection.add(this.ring, this.stem, this.boxHelper, this.handle);
+    this.selection.visible = false;
+  }
+
+  onAdd(context: ModuleContext): void {
+    this.context = context;
+    context.scene.add(this.root, this.selection);
+  }
+
+  update(): void {}
+
+  /**
+   * The modules' glass and metal were designed with an environment map; give this layer's scene
+   * one (a neutral room), generated inside MapLibre's render callback where GL state may be touched.
+   */
+  prepareEnvironment(): void {
+    if (this.envReady || !this.context) return;
+    const renderer = this.context.core.renderer;
+    if (!(renderer instanceof WebGLRenderer)) { this.envReady = true; return; }
+    const pmrem = new PMREMGenerator(renderer);
+    this.context.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+    renderer.resetState();
+    this.envReady = true;
+  }
+
+  maxAnisotropy(): number {
+    const renderer = this.context?.core.renderer;
+    return renderer instanceof WebGLRenderer ? renderer.capabilities.getMaxAnisotropy() : 8;
+  }
+
+  /** Advances every live module; asks for another frame while any is animating. */
+  frame(time: number): boolean {
+    const dt = this.lastFrame ? Math.min(0.1, (time - this.lastFrame) / 1000) : 0;
+    this.lastFrame = time;
+    const elapsed = (time - this.started) / 1000;
+    let animating = false;
+    for (const node of this.nodes.values()) {
+      if (!node.runtime || !node.object.visible) continue;
+      node.runtime.update(dt, elapsed);
+      animating = true;
+    }
+    if (!animating) this.lastFrame = 0;
+    return animating;
+  }
+
+  place(origin: Origin): void {
+    this.lastOrigin = origin;
+    for (const node of this.nodes.values()) {
+      const o = node.object;
+      const [x, y, z] = localPosition(origin, [o.lng, o.lat], o.altitude);
+      node.holder.position.set(x, y, z);
+      // Heading turns clockwise seen from above; pitch tips the nose up; roll banks.
+      node.holder.rotation.set(o.pitch * DEG, -o.heading * DEG, o.roll * DEG, "YXZ");
+      const st = o.stretch ?? [1, 1, 1];
+      node.holder.scale.set(o.scale * st[0], o.scale * st[1], o.scale * st[2]);
+      node.holder.visible = o.visible && !!node.size;
+      this.applyModuleSettings(node);
+    }
+    this.placeSelection(origin);
+  }
+
+  private applyModuleSettings(node: Node): void {
+    const runtime = node.runtime;
+    const settings = node.object.module;
+    if (!runtime || !settings) return;
+    const atmosphere = settings.atmosphere === "auto" ? this.mapAtmosphere : settings.atmosphere;
+    if (atmosphere !== node.appliedAtmosphere) { runtime.setAtmosphere?.(atmosphere); node.appliedAtmosphere = atmosphere; }
+    if (settings.speed !== undefined && settings.speed !== node.appliedSpeed) { runtime.setSpeed?.(settings.speed); node.appliedSpeed = settings.speed; }
+  }
+
+  private placeSelection(origin: Origin): void {
+    const node = this.selectedId ? this.nodes.get(this.selectedId) : undefined;
+    if (!node?.size) { this.selection.visible = false; this.handleVisible = false; return; }
+    const o = node.object;
+    const [w, h, d] = node.size;
+    const [pw, , pd] = placedSize(node.size, o);
+    const [x, , z] = localPosition(origin, [o.lng, o.lat], 0);
+    const radius = Math.max(2, Math.max(pw, pd) / 2 * 1.2);
+    // A route module's extent is its route line; a ring that size would cover the map.
+    this.ring.visible = !node.runtime?.hit;
+    this.ring.position.set(x, 0.05, z);
+    this.ring.scale.setScalar(radius);
+    this.stem.position.set(x, 0, z);
+    this.stem.scale.set(1, Math.max(0.001, o.altitude), 1);
+    this.stem.visible = o.altitude > 0.5;
+    if (node.runtime) {
+      // Animated modules move parts far outside their footprint: outline the footprint instead.
+      // The holder's matrix already carries scale and stretch: outline the unscaled footprint.
+      this.box.min.set(-w / 2, 0, -d / 2);
+      this.box.max.set(w / 2, h, d / 2);
+      node.holder.updateMatrixWorld(true);
+      this.box.applyMatrix4(node.holder.matrixWorld);
+    } else {
+      node.holder.updateMatrixWorld(true);
+      this.box.setFromObject(node.holder.children[0] ?? node.holder);
+    }
+    this.boxHelper.visible = !this.box.isEmpty() && !this.routeEditing;
+    // Resize handle on the top corner of the outline; sized to stay grabbable at any zoom.
+    this.handleVisible = this.boxHelper.visible;
+    this.handlePosition.copy(this.box.max);
+    this.handle.position.copy(this.handlePosition);
+    this.handle.scale.setScalar(Math.max(0.6, radius * 0.035));
+    this.handle.visible = this.handleVisible;
+    this.selection.visible = true;
+  }
+
+  sync(objects: readonly PlacedObject[], selectedId: string | null): void {
+    const alive = new Set(objects.map((o) => o.id));
+    for (const [id, node] of this.nodes) if (!alive.has(id)) this.drop(id, node);
+    for (const object of objects) {
+      const existing = this.nodes.get(object.id);
+      const rebuild = existing?.runtime && buildKey(object) !== existing.builtKey;
+      if (existing && existing.object.assetId === object.assetId && !rebuild) { existing.object = object; continue; }
+      if (existing) this.drop(object.id, existing);
+      const node: Node = { object, holder: new Group() };
+      node.holder.name = object.id;
+      this.nodes.set(object.id, node);
+      this.root.add(node.holder);
+      this.build(node).catch((error) => {
+        console.error("[Studio] object could not be built", error);
+        this.onModelError?.(node.object, error);
+      });
+    }
+    this.selectedId = selectedId;
+    this.context?.requestRepaint();
+  }
+
+  private async build(node: Node): Promise<void> {
+    const { object } = node;
+    let content: Object3D;
+    if (isModuleAsset(object.assetId)) {
+      const def = moduleById(object.assetId);
+      if (!def) throw new Error(`Unknown module ${object.assetId}`);
+      const settings = object.module ?? defaultModuleSettings(def);
+      const runtime = await def.create({ maxAnisotropy: this.maxAnisotropy(), settings });
+      if (this.nodes.get(object.id) !== node) { runtime.dispose(); return; }
+      node.runtime = runtime;
+      node.builtKey = buildKey(object);
+      node.size = runtime.size;
+      content = runtime.root;
+      this.onModuleSize?.(object.assetId, runtime.size);
+    } else {
+      const model = await this.cache.get(object.assetId);
+      if (this.nodes.get(object.id) !== node) return;
+      node.size = model.size;
+      content = instantiate(model);
+    }
+    node.holder.add(content);
+    this.onBuilt?.(object.id);
+    if (this.context) void this.context.core.warmUp(content, this.context.scene);
+    this.context?.requestRepaint();
+  }
+
+  private drop(id: string, node: Node): void {
+    this.root.remove(node.holder);
+    node.runtime?.dispose();
+    this.nodes.delete(id);
+  }
+
+  runtime(id: string): ModuleRuntime | undefined { return this.nodes.get(id)?.runtime; }
+  baseSize(id: string): [number, number, number] | undefined { return this.nodes.get(id)?.size; }
+
+  onRemove(): void {
+    for (const [id, node] of this.nodes) this.drop(id, node);
+    this.context = undefined;
+    this.envReady = false;
+  }
+}
+
+/** Draws placed objects with NUDEL's shared Three.js renderer and light rig; answers hit tests. */
+export class ObjectsLayer extends ModuleLayer {
+  private readonly objects: ObjectsModule;
+  private matrix?: ArrayLike<number>;
+  private mapRef?: MlMap;
+
+  constructor(cache: ModelCache) {
+    const objects = new ObjectsModule(cache);
+    super("studio-objects", objects, { debounceMs: 16 });
+    this.objects = objects;
+  }
+
+  set onModelError(handler: (object: PlacedObject, error: unknown) => void) { this.objects.onModelError = handler; }
+  set onModuleSize(handler: (assetId: string, size: [number, number, number]) => void) { this.objects.onModuleSize = handler; }
+  /** An object's model or module finished building (its size is now known). */
+  set onBuilt(handler: (objectId: string) => void) { this.objects.onBuilt = handler; }
+
+  /** Atmosphere that modules set to "follow the map" use (Studio's day/night choice). */
+  setMapAtmosphere(mode: AtmosphereMode): void {
+    this.objects.mapAtmosphere = mode;
+    this.mapRef?.triggerRepaint();
+  }
+
+  setRouteEditing(on: boolean): void {
+    this.objects.routeEditing = on;
+    this.mapRef?.triggerRepaint();
+  }
+
+  /** The live module behind a placed object (for Inspector actions), if it is one and has loaded. */
+  runtime(id: string): ModuleRuntime | undefined { return this.objects.runtime(id); }
+  /** Size in metres of the object's asset at scale 1, once it has loaded. */
+  baseSize(id: string): [number, number, number] | undefined { return this.objects.baseSize(id); }
+
+  onAdd(map: MlMap, gl: WebGL2RenderingContext): void {
+    this.mapRef = map;
+    super.onAdd(map, gl);
+  }
+
+  render(gl: WebGL2RenderingContext, options: CustomRenderMethodInput): void {
+    this.matrix = options.defaultProjectionData.mainMatrix;
+    this.objects.prepareEnvironment();
+    super.render(gl, options);
+  }
+
+  sync(objects: readonly PlacedObject[], selectedId: string | null): void {
+    this.objects.sync(objects, selectedId);
+    this.mapRef?.triggerRepaint();
+  }
+
+  /** Screen position (CSS px) of an object's centre, or null if unknown/off-camera. */
+  screenPosition(id: string): { x: number; y: number } | null {
+    const c = this.candidate(id);
+    return c ? { x: c.center.x, y: c.center.y } : null;
+  }
+
+  /** Screen position of the selected object's resize handle, when shown. */
+  handleScreen(): { x: number; y: number } | null {
+    const o = this.objects.lastOrigin;
+    const canvas = this.mapRef?.getCanvas();
+    if (!o || !this.matrix || !canvas || !this.objects.handleVisible) return null;
+    const p = this.objects.handlePosition;
+    const hit = projectPoint(this.matrix, [o.x + p.x * o.scale, o.y + p.z * o.scale, p.y * o.scale], canvas.clientWidth, canvas.clientHeight);
+    return hit ? { x: hit.x, y: hit.y } : null;
+  }
+
+  /** The visible object under a point in map-canvas CSS pixels. */
+  pick(px: number, py: number): string | null {
+    const candidates: PickCandidate[] = [];
+    for (const id of this.objects.nodes.keys()) {
+      const c = this.candidate(id);
+      if (c) candidates.push(c);
+    }
+    return pickNearest(candidates, px, py);
+  }
+
+  private candidate(id: string): PickCandidate | null {
+    const node = this.objects.nodes.get(id);
+    const canvas = this.mapRef?.getCanvas();
+    if (!node?.size || !node.object.visible || !this.matrix || !canvas) return null;
+    const hit = node.runtime?.hit;
+    const origin = this.objects.lastOrigin;
+    if (hit && origin) {
+      // A moving body (robot, ship, tram cabin): hit-test where it is now, not the whole route.
+      hitBox.setFromObject(hit);
+      if (hitBox.isEmpty()) return null;
+      const c = hitBox.getCenter(hitCentre);
+      const r = hitBox.getSize(hitSize).length() / 2;
+      const toMerc = (x: number, y: number, z: number): [number, number, number] => [origin.x + x * origin.scale, origin.y + z * origin.scale, y * origin.scale];
+      const center = projectPoint(this.matrix, toMerc(c.x, c.y, c.z), canvas.clientWidth, canvas.clientHeight);
+      const edge = projectPoint(this.matrix, toMerc(c.x + r, c.y, c.z), canvas.clientWidth, canvas.clientHeight);
+      if (!center) return null;
+      return { id, center, radiusPx: edge ? Math.hypot(edge.x - center.x, edge.y - center.y) : 0 };
+    }
+    const o = node.object;
+    const [w, h, d] = placedSize(node.size, o);
+    const k = unitsPerMetre(o.lat);
+    const base: [number, number, number] = [mercX(o.lng), mercY(o.lat), (o.altitude + h / 2) * k];
+    const center = projectPoint(this.matrix, base, canvas.clientWidth, canvas.clientHeight);
+    if (!center) return null;
+    const radiusM = Math.max(w, h, d) / 2;
+    const side = projectPoint(this.matrix, [base[0] + radiusM * k, base[1], base[2]], canvas.clientWidth, canvas.clientHeight);
+    const up = projectPoint(this.matrix, [base[0], base[1], base[2] + radiusM * k], canvas.clientWidth, canvas.clientHeight);
+    const radiusPx = Math.max(
+      side ? Math.hypot(side.x - center.x, side.y - center.y) : 0,
+      up ? Math.hypot(up.x - center.x, up.y - center.y) : 0,
+    );
+    return { id, center, radiusPx };
+  }
+}

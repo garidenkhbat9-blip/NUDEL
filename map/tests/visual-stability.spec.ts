@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { ENVIRONMENT_THEMES } from '../src/environment-theme';
 
 test('day streets stay darker than urban land without paper-white ground', () => {
-  const theme = ENVIRONMENT_THEMES['normal-day'];
+  const theme = ENVIRONMENT_THEMES['neon-day'];
   const luminance = (hex: string) => {
     const rgb = [1, 3, 5].map(i => {
       const v = parseInt(hex.slice(i, i + 2), 16) / 255;

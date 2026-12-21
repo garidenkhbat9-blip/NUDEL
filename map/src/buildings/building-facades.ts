@@ -55,7 +55,9 @@ export function createFacadeMaterial(): ShaderMaterial {
     toneMapped: false,
     uniforms: {
       uWindows: { value: 0 }, uDensity: { value: 0 }, uRoof: { value: 0 },
-      uTime: { value: 0 }, uNight: { value: 0 }, uNeon: { value: 0 }, uNormalDay: { value: 0 },
+      uTime: { value: 0 }, uNight: { value: 0 },
+      // Neon is the only style: the shader's Neon branches are always on.
+      uNeon: { value: 1 },
       uGlass: { value: new Color() }, uWarm: { value: new Color() },
       uCool: { value: new Color() }, uEdge: { value: new Color() },
       uOccupied: { value: 0 }, uTowerOccupied: { value: 0 },
@@ -75,7 +77,7 @@ export function createFacadeMaterial(): ShaderMaterial {
         gl_Position = projectionMatrix * viewMatrix * world;
       }`,
     fragmentShader: `
-      uniform float uWindows, uDensity, uRoof, uTime, uNight, uNeon, uNormalDay;
+      uniform float uWindows, uDensity, uRoof, uTime, uNight, uNeon;
       uniform float uOccupied, uTowerOccupied;
       uniform vec3 uGlass, uWarm, uCool, uEdge;
       varying vec2 vUv, vSize;
@@ -106,7 +108,7 @@ export function createFacadeMaterial(): ShaderMaterial {
         float columns = filteredStripe(grid.x, pixel.x, 0.19, 0.81);
         float roomResolution = 1.0 - smoothstep(0.35, 1.0, max(pixel.x, pixel.y));
         float pane = mix(0.5, hash(floor(grid) + 23.0), roomResolution);
-        float distantDensity = mix(0.20 + 0.25 * pane, 0.34 + 0.18 * pane, uNormalDay * highRise);
+        float distantDensity = 0.20 + 0.25 * pane;
         float density = mix(distantDensity, mix(0.72, 1.0, pane), uDensity);
         density *= mix(1.0, 0.55, lowRise);
         float windows = rows * columns * density * uWindows;
@@ -167,11 +169,9 @@ export function createFacadeMaterial(): ShaderMaterial {
 }
 
 export function setFacadePalette(material: ShaderMaterial, theme: BuildingTheme): void {
-  const night = theme.endsWith("night"), neon = theme.startsWith("neon");
+  const night = theme.endsWith("night");
   const colors = ENVIRONMENT_THEMES[theme].windows;
   material.uniforms.uNight.value = Number(night);
-  material.uniforms.uNeon.value = Number(neon);
-  material.uniforms.uNormalDay.value = Number(theme === 'normal-day');
   material.uniforms.uGlass.value.set(colors.glass);
   material.uniforms.uWarm.value.set(colors.warm);
   material.uniforms.uCool.value.set(colors.cool);

@@ -48,7 +48,7 @@ type BuildingArchetype =
   | "commercial"
   | "civic";
 
-type VisualMode = "normal" | "neon";
+type VisualMode = "neon";
 type Phase = "day" | "night";
 
 export interface BuildingPalette {
@@ -69,7 +69,6 @@ interface BuildingFootprint {
   base: number;
   archetype: BuildingArchetype;
   paletteIndex: number;
-  dayPaletteIndex: number;
   crown: boolean;
   seed: number;
   variant: number;
@@ -326,7 +325,6 @@ function buildFootprint(
     base,
     archetype: classifyArchetype(feature, height, area, compactness),
     paletteIndex: materialIndex(properties, feature.id),
-    dayPaletteIndex: materialIndex(properties, feature.id, 'normal-day'),
     crown: height >= 30 && safeCrown(feature),
     seed: buildingSeed(properties, feature.id),
     variant: buildingVariant(properties, feature.id),
@@ -465,11 +463,10 @@ class BuildingArchitectureModule implements LayerModule {
   // Six material families share ONE crown batch and one trim batch. A stable
   // per-vertex family index selects uniform colors; switching themes only updates
   // these colors, never the cached geometry or the set of material instances.
-  private roofColors = { value: ENVIRONMENT_THEMES["normal-day"].families.map(family => new Color(family.roof)) };
-  private accentColors = { value: ENVIRONMENT_THEMES["normal-day"].families.map(family => new Color(family.accent)) };
+  private roofColors = { value: ENVIRONMENT_THEMES["neon-day"].families.map(family => new Color(family.roof)) };
+  private accentColors = { value: ENVIRONMENT_THEMES["neon-day"].families.map(family => new Color(family.accent)) };
   private roofEmission = { value: 0 };
   private trimEmission = { value: 0 };
-  private normalDayMix = { value: 1 };
   private materials = [new MeshStandardMaterial({ roughness: 0.72, metalness: 0.08 })];
   private trim = new MeshStandardMaterial({ roughness: 0.48, metalness: 0.12 });
   private facade = createFacadeMaterial();
@@ -503,20 +500,18 @@ class BuildingArchitectureModule implements LayerModule {
       material.onBeforeCompile = shader => {
         shader.uniforms.uRoofWeight = this.roofWeight;
         shader.uniforms.uDetailTime = this.clock;
-        shader.uniforms.uNormalDayMix = this.normalDayMix;
         shader.uniforms.uSurfacePalette = material === this.trim ? this.accentColors : this.roofColors;
         shader.uniforms.uSurfaceEmission = material === this.trim ? this.trimEmission : this.roofEmission;
         shader.vertexShader = shader.vertexShader.replace("#include <common>", `
           #include <common>
           attribute float detailBorn;
-          attribute vec2 roofFamily;
-          uniform float uNormalDayMix;
+          attribute float roofFamily;
           varying float vRoofFamily;
           varying float vDetailBorn, vDetailDistance;
         `).replace("#include <begin_vertex>", `
           #include <begin_vertex>
           vDetailBorn = detailBorn;
-          vRoofFamily = mix(roofFamily.x, roofFamily.y, uNormalDayMix);
+          vRoofFamily = roofFamily;
           vDetailDistance = length((modelMatrix * vec4(transformed, 1.0)).xz);
         `);
         shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `
@@ -743,18 +738,16 @@ class BuildingArchitectureModule implements LayerModule {
         const predecessor = predecessorOf(building, previous);
         return predecessor ? this.births.get(`${prefix}${predecessor.key}`) : undefined;
       };
-      const detailPart = (geometry: BufferGeometry, key: string, position: [number, number, number], family?: [number, number], inheritedBorn?: number) => {
+      const detailPart = (geometry: BufferGeometry, key: string, position: [number, number, number], family?: number, inheritedBorn?: number) => {
         const born = this.births.get(key) ?? inheritedBorn ?? -1;
         activeBirths.set(key, born);
         const part = geometry.clone().translate(...position);
         part.setAttribute("detailBorn", new Float32BufferAttribute(
           new Float32Array(part.getAttribute("position").count).fill(born), 1));
         if (family !== undefined) {
-          // Both assignments are cached together. Theme switching only changes a
-          // uniform; the approved Night mix and the new Day roofs stay aligned.
-          const indices = new Float32Array(part.getAttribute("position").count * 2);
-          for (let i = 0; i < indices.length; i += 2) indices.set(family, i);
-          part.setAttribute("roofFamily", new Float32BufferAttribute(indices, 2));
+          // Theme switching only changes the palette uniforms, never this index.
+          part.setAttribute("roofFamily", new Float32BufferAttribute(
+            new Float32Array(part.getAttribute("position").count).fill(family), 1));
         }
         return part;
       };
@@ -827,8 +820,8 @@ class BuildingArchitectureModule implements LayerModule {
             // Only a small selection of landmarks/high-rises receives roof meshes.
             if (cached.body && cached.trim && crownKeys.has(building.key)) {
               const crownBorn = inherited("c:", building);
-              bodies[0].push(detailPart(cached.body, `c:${building.key}`, position, [building.paletteIndex, building.dayPaletteIndex], crownBorn));
-              trims.push(detailPart(cached.trim, `c:${building.key}`, position, [building.paletteIndex, building.dayPaletteIndex], crownBorn));
+              bodies[0].push(detailPart(cached.body, `c:${building.key}`, position, building.paletteIndex, crownBorn));
+              trims.push(detailPart(cached.trim, `c:${building.key}`, position, building.paletteIndex, crownBorn));
               crowns++;
               renderedCrowns.add(building.key);
             }
@@ -973,7 +966,7 @@ class BuildingArchitectureModule implements LayerModule {
   place(origin: Origin): void {
     this.root.position.set(...localPosition(origin, this.anchor));
     if (this.context) {
-      const weights = buildingDetailWeights(this.context.map.getZoom(), !!this.facade.uniforms.uNeon.value);
+      const weights = buildingDetailWeights(this.context.map.getZoom());
       this.roofWeight.value = this.diagnosticDetails.roofs ? weights.roof : 0;
       this.facade.uniforms.uRoof.value = this.diagnosticDetails.roofs ? weights.roof : 0;
       this.facade.uniforms.uWindows.value = this.diagnosticDetails.windows ? weights.windows : 0;
@@ -986,7 +979,6 @@ class BuildingArchitectureModule implements LayerModule {
   frame(): boolean { return performance.now() < this.fadeUntil; }
 
   setPalette(palette: BuildingPalette): void {
-    this.normalDayMix.value = palette.visualMode === 'normal' && palette.phase === 'day' ? 1 : 0;
     const theme = ENVIRONMENT_THEMES[`${palette.visualMode}-${palette.phase}`];
     setFacadePalette(this.facade, `${palette.visualMode}-${palette.phase}`);
     this.fillLight.color.set(theme.lighting.fillSky);
@@ -1014,13 +1006,13 @@ class BuildingArchitectureModule implements LayerModule {
       key: building.key, center: building.center, height: building.height,
       crown: this.selectedCrowns.has(building.key),
       tier: building.tier,
-      family: building.paletteIndex, dayFamily: building.dayPaletteIndex,
+      family: building.paletteIndex,
     }));
   }
   getStats() {
     return { ...this.stats, updating: this.updating, cached: this.cache.size,
       dirty: this.dirty, awaitingRender: this.awaitingRender, queued: this.timer !== undefined,
-      weights: buildingDetailWeights(this.context?.map.getZoom() ?? 0, !!this.facade.uniforms.uNeon.value),
+      weights: buildingDetailWeights(this.context?.map.getZoom() ?? 0),
       selectionHash: stableHash(this.signature),
       culledMeshes: this.root.children.filter(child => child.frustumCulled).length,
       lod: (this.context?.map.getZoom() ?? 0) <= BUILDING_LOD.roofStart ? "base"

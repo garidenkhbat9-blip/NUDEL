@@ -1,11 +1,11 @@
-import { Platform, type TextStyle } from 'react-native';
+import type { TextStyle } from 'react-native';
+import { type } from '@/theme/tokens';
 
-// Space Grotesk has no Cyrillic glyphs. Falling back from it loses the weight,
-// so Mongolian text names the system font directly. Digits keep Space Grotesk.
-const fontFamily = Platform.select({ ios: 'System', android: 'sans-serif', default: 'system-ui, sans-serif' });
-
+// Space Grotesk has no Mongolian Ө/Ү, so words use Golos Text. Digits keep Space Grotesk.
+// A custom font names its weight in the family: no fontWeight, or Android falls back.
 export const mongolian = {
-  regular: { fontFamily, fontWeight: '400', letterSpacing: 0 },
-  medium: { fontFamily, fontWeight: '500', letterSpacing: 0 },
-  bold: { fontFamily, fontWeight: '700', letterSpacing: 0 },
+  regular: { fontFamily: type.textRegular, letterSpacing: 0 },
+  medium: { fontFamily: type.textMedium, letterSpacing: 0 },
+  semibold: { fontFamily: type.textSemibold, letterSpacing: 0 },
+  bold: { fontFamily: type.textBold, letterSpacing: 0 },
 } satisfies Record<string, TextStyle>;

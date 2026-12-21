@@ -6,10 +6,14 @@ export type MapTerritoryPayload = {
   cells: string[];
   /** The subset of cells captured for the first time, to highlight. */
   fresh: string[];
+  /** Optional: cells other runners have visited, never also in `cells`. */
+  others?: string[];
 };
 
-export type MapTerritory = { cells: readonly string[]; fresh: readonly string[] };
+export type MapTerritory = { cells: readonly string[]; fresh: readonly string[]; others?: readonly string[] };
 
 export function createMapTerritoryPayload(territory: MapTerritory): MapTerritoryPayload {
-  return { type: 'nudel.territory', version: 1, cells: [...territory.cells], fresh: [...territory.fresh] };
+  const payload: MapTerritoryPayload = { type: 'nudel.territory', version: 1, cells: [...territory.cells], fresh: [...territory.fresh] };
+  if (territory.others) payload.others = [...territory.others];
+  return payload;
 }

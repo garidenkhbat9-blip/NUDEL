@@ -1,0 +1,11 @@
+{
+  "folders": [
+    { "name": "NUDEL-mobile", "path": "mobile" },
+    { "name": "NUDEL-map", "path": "map" },
+    { "name": "NUDEL-studio", "path": "studio" },
+    { "name": "NUDEL (repo)", "path": "." }
+  ],
+  "settings": {
+    "files.exclude": { "map": true, "mobile": true, "studio": true, "_setup": true }
+  }
+}

@@ -45,7 +45,8 @@ function preferPrevious(previous: LiveFix, fix: LiveFix) {
 export function watchCurrentLocation(
   onUpdate: (fix: LiveFix | null, status: LiveLocationStatus) => void,
   onRoute: (coordinates: RouteCoordinates) => void = () => {},
-  onTerritory: (cells: string[], fresh: string[]) => void = () => {},
+  onTerritory: (cells: string[], fresh: string[], others?: string[]) => void = () => {},
+  onHostConnected: (post: (message: object) => void) => void = () => {},
 ) {
   const native = (window as Window & { ReactNativeWebView?: { postMessage(data: string): void } }).ReactNativeWebView;
   let parentOrigin = '';
@@ -57,6 +58,7 @@ export function watchCurrentLocation(
   let hostSeen = false;
   let browserRequest = false;
   let last: LiveFix | null = null;
+  let connected = false;
 
   function stopBrowser() {
     if (watch !== undefined) navigator.geolocation?.clearWatch(watch);
@@ -110,12 +112,19 @@ export function watchCurrentLocation(
     let data;
     try { data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data; } catch { return; }
     if (!data || data.version !== 1) return;
+    if (!['nudel.route', 'nudel.territory', 'nudel.location'].includes(data.type)) return;
+    // The host's first valid reply completes the readiness handshake.
+    if (!connected) { connected = true; onHostConnected(post); }
     if (data.type === 'nudel.route') {
       if (validRouteCoordinates(data.coordinates)) onRoute(data.coordinates);
       return;
     }
     if (data.type === 'nudel.territory') {
-      if (validCells(data.cells) && validCells(data.fresh)) onTerritory(data.cells, data.fresh);
+      // `others` is optional: messages from older apps leave it out.
+      if (validCells(data.cells) && validCells(data.fresh)
+        && (data.others === undefined || validCells(data.others))) {
+        onTerritory(data.cells, data.fresh, data.others);
+      }
       return;
     }
     if (data.type !== 'nudel.location') return;
@@ -134,10 +143,13 @@ export function watchCurrentLocation(
       clear(status);
     }
   }
-  function postToHost(type: 'nudel.location.ready' | 'nudel.location.request') {
-    const message = { type, version: 1 };
+  function post(message: object) {
+    if (stopped) return;
     if (native) native.postMessage(JSON.stringify(message));
     else if (window.parent !== window && parentOrigin) window.parent.postMessage(message, parentOrigin);
+  }
+  function postToHost(type: 'nudel.location.ready' | 'nudel.location.request') {
+    post({ type, version: 1 });
   }
   function refresh() {
     if (stopped || document.hidden) return;

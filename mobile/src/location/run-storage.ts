@@ -14,8 +14,17 @@ import { within } from './within';
 import {
   captureRunTerritory,
   getRunTerritory,
+  listLocalTerritoryCells,
+  migrateTerritoryResolution,
   TERRITORY_DATABASE_SCHEMA,
 } from '@/territory/territory-storage-core';
+import { readHomeStatsSource, readProfileSource } from '@/stats/stats-storage-core';
+import {
+  countSyncedRuns,
+  ensureSyncColumn,
+  listPendingActivities,
+  markActivitiesSynced,
+} from '@/sync/activity-sync-core';
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | undefined;
 
@@ -25,6 +34,15 @@ async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
       await database.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
       await database.execAsync(RUN_DATABASE_SCHEMA);
       await database.execAsync(TERRITORY_DATABASE_SCHEMA);
+      // One-off territory rebuild after a resolution change. On failure it rolls
+      // back and is retried on the next open; recording runs must still work.
+      await migrateTerritoryResolution(database).catch(error => {
+        console.log(`[NUDEL territory] resolution migration failed: ${String(error)}`);
+      });
+      // Cloud sync is optional: if this fails, recording runs must still work.
+      await ensureSyncColumn(database).catch(error => {
+        console.log(`[NUDEL sync] synced_at column not added: ${String(error)}`);
+      });
       return database;
     }).catch(error => {
       databasePromise = undefined;
@@ -124,4 +142,33 @@ export async function captureStoredRunTerritory(id: string) {
 
 export async function getStoredRunTerritory(id: string) {
   return getRunTerritory(await storage(), id);
+}
+
+/** Every territory cell captured on this device. Read-only. */
+export async function getLocalTerritoryCells() {
+  return listLocalTerritoryCells(await storage());
+}
+
+/** Everything the Home screen counts. Read-only. */
+export async function getHomeStatsSource(now: number) {
+  return readHomeStatsSource(await storage(), now);
+}
+
+/** Finished runs not yet sent to the cloud. Read-only. */
+export async function getPendingActivities() {
+  return listPendingActivities(await storage());
+}
+
+/** Writes synced_at in turn with GPS writes, so they never lock each other. */
+export async function markStoredActivitiesSynced(ids: readonly string[], syncedAt: number) {
+  await inTurn(database => markActivitiesSynced(database, ids, syncedAt));
+}
+
+export async function getSyncedRunCount() {
+  return countSyncedRuns(await storage());
+}
+
+/** Every finished run for the Profile screen. Read-only. */
+export async function getProfileSource() {
+  return readProfileSource(await storage());
 }
