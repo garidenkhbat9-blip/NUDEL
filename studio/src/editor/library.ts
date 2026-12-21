@@ -233,6 +233,7 @@ export class Library {
           : h("span", { class: "object-thumb" }, icon("cube")),
         h("span", { class: "object-name", text: o.name }),
         !o.visible && h("span", { class: "object-hidden", attrs: { title: "Нуусан" } }, icon("eyeOff"), h("span", { class: "visually-hidden", text: "Нуусан" })),
+        o.locked && h("span", { class: "object-hidden", attrs: { title: "Түгжээтэй" } }, icon("lock"), h("span", { class: "visually-hidden", text: "Түгжээтэй" })),
         ));
     }));
   }

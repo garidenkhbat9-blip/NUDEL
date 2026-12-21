@@ -188,6 +188,12 @@ export function installInteractions(map: MlMap, deps: Deps): () => void {
     if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); state.redo(); return; }
     const o = state.selected;
     if (!o) return;
+    // A locked object is part of the map: keys only deselect or copy it, never move, turn or delete it.
+    if (o.locked) {
+      if (e.key === "Escape") { e.preventDefault(); state.select(null); }
+      else if (mod && e.key.toLowerCase() === "d") { e.preventDefault(); state.duplicate(o.id); }
+      return;
+    }
     const step = e.shiftKey ? 10 : 1;
     // Arrows move relative to the screen: "up" is away from the camera.
     const bearing = (map.getBearing() * Math.PI) / 180;

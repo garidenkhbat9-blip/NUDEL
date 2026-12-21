@@ -126,6 +126,7 @@ export class EditorState {
       ...source,
       ...offsetMetres(source.lng, source.lat, 5, 0),
       id: this.newId(),
+      locked: false, // a copy is meant to be placed: it starts unlocked
       name: uniqueName(base, this.draft.objects.map((o) => o.name)),
     });
     this.commit({ ...this.draft, objects: [...this.draft.objects, copy] }, copy.id);

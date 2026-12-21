@@ -226,7 +226,19 @@ async function startEditor() {
     if (open) $("#tab-assets").focus();
   });
 
-  world.addOverlay(layer);
+  // Placed objects join the map together with the city, not before it: added once the map's own
+  // buildings are on screen (the first "ready"), so a reload never shows them floating alone.
+  let objectsShown = false;
+  const showObjects = () => { if (objectsShown) return; objectsShown = true; world.addOverlay(layer); };
+  world.onStatus((status) => {
+    const m = world.current();
+    if (status.kind !== "ready" || objectsShown || !m) return;
+    // Wait for the city tiles of this view (at most a few seconds on a slow connection).
+    const cityLoaded = () => { try { return m.isSourceLoaded("openmaptiles"); } catch { return true; } };
+    const check = () => { if (cityLoaded()) showObjects(); else m.once("sourcedata", check); };
+    check();
+    window.setTimeout(showObjects, 6000);
+  });
   // Development aid: inspect the editor from the browser console (not in production builds).
   if (import.meta.env.DEV) Object.assign(window, { studio: { world, state, layer, library } });
   let uninstall: (() => void) | undefined;

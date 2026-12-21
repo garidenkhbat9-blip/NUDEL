@@ -54,6 +54,11 @@ export interface PlacedObject {
   /** Extra per-axis stretch [width x, height y, depth z]; [1, 1, 1] keeps proportions. */
   stretch?: [number, number, number];
   visible: boolean;
+  /**
+   * Locked: part of the map now. It cannot be dragged, turned or resized, and clicks on it go to
+   * the map; it stays selectable from the Objects list to unlock it.
+   */
+  locked?: boolean;
   /** Present only for built-in NUDEL modules. */
   module?: ModulePlacementSettings;
 }

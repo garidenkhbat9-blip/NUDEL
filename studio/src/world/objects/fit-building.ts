@@ -85,7 +85,8 @@ export function fitToBuilding(
   const place = { lng: rect.lng, lat: rect.lat, altitude: 0, heading, pitch: 0, roll: 0 };
   if (mode === "exact") {
     const height = building.height > 0 ? building.height : bh;
-    return { ...place, scale: 1, stretch: [wantW / bw, height / bh, wantD / bd] };
+    const scale = height / bh; // height through scale, footprint through stretch (kept near 1)
+    return { ...place, scale, stretch: [wantW / (bw * scale), 1, wantD / (bd * scale)] };
   }
   return { ...place, scale: Math.min(wantW / bw, wantD / bd), stretch: [1, 1, 1] };
 }

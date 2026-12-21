@@ -1,4 +1,4 @@
-import { Map, setWorkerUrl, type AllPaintProperties, type CustomLayerInterface, type FilterSpecification } from "maplibre-gl";
+import { Map, addProtocol, setWorkerUrl, type AllPaintProperties, type CustomLayerInterface, type FilterSpecification } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "maplibre-gl/dist/maplibre-gl.css";
 
@@ -15,7 +15,8 @@ import { BuildingArchitectureLayer } from "@nudel/map/buildings/building-archite
 import { roofOpacityExpression } from "@nudel/map/buildings/building-lod";
 import { applyKineticRoadTheme, installKineticRoads } from "@nudel/map/road-markings";
 import { frontmost, polygonsOf, type Polygon } from "./building-pick";
-import { maskedIds, restOf, toFeatureCollection, type MaskedBuilding } from "./building-mask";
+import { toFeatureCollection, type MaskedBuilding } from "./building-mask";
+import { MASK_PROTOCOL, loadMaskedTile, maskTileRequest, maskedTilesUrl, setMaskFootprints } from "./tile-mask";
 import { INITIAL_VIEW, UB_CENTER, effectivePhase, themeKey, type TimeChoice } from "./view-state";
 
 setWorkerUrl(workerUrl);
@@ -49,9 +50,8 @@ export interface WorldMap {
 }
 
 const BUILDING_LAYERS = ["runub-building-shadow", "runub-building-base", "runub-building-roof", "runub-building-outline"];
-/** The Studio's own copy of those layers, drawing the buildings it redraws (see building-mask.ts). */
-const REST_SOURCE = "studio-building-rest";
-const restId = (id: string) => id.replace("runub-building-", "studio-rest-");
+// Hidden buildings are cut out of the map tiles themselves (see tile-mask.ts).
+addProtocol(MASK_PROTOCOL, loadMaskedTile);
 const HIGHLIGHT_SOURCE = "studio-building-highlight";
 const EMPTY = { type: "FeatureCollection" as const, features: [] };
 
@@ -75,47 +75,23 @@ export function createWorldMap(
   const overlays: CustomLayerInterface[] = [];
   const createdListeners: ((m: Map) => void)[] = [];
   let hidden: MaskedBuilding[] = [];
+  let masked: MaskedBuilding[] = [];
   let highlighted: { id: number; footprint?: Polygon } | null = null;
-  const hiddenFilter = () => (hidden.length
-    ? ["!", ["in", ["id"], ["literal", maskedIds(hidden)]]]
-    : null) as FilterSpecification | null;
-  /** Mirrors the map's building layers onto the Studio's redraw source, with the same paint. */
-  const syncRestLayers = (m: Map) => {
-    if (!m.getSource(REST_SOURCE)) m.addSource(REST_SOURCE, { type: "geojson", data: EMPTY });
-    const layers = m.getStyle().layers;
-    for (const id of BUILDING_LAYERS) {
-      const original = layers.find((l) => l.id === id);
-      if (!original || !("paint" in original)) continue;
-      const copy = restId(id);
-      if (!m.getLayer(copy)) {
-        const { "source-layer": _sourceLayer, filter: _filter, ...spec } = original as typeof original & { "source-layer"?: string; filter?: unknown };
-        const next = layers[layers.indexOf(original) + 1]?.id;
-        m.addLayer({ ...spec, id: copy, source: REST_SOURCE } as never, next && next !== copy ? next : undefined);
-      } else {
-        for (const [property, value] of Object.entries(original.paint ?? {})) m.setPaintProperty(copy, property as never, value as never);
-      }
-    }
-    architecture?.setExtraLayers([restId("runub-building-base")]);
+  /** Only drafts saved before footprints were kept hide a whole map feature by id. */
+  const hiddenFilter = () => {
+    const legacy = [...new Set(hidden.filter((b) => !b.footprint).map((b) => b.id))];
+    return (legacy.length ? ["!", ["in", ["id"], ["literal", legacy]]] : null) as FilterSpecification | null;
   };
-  let restTimer: number | undefined;
-  /** Redraws the other buildings of each hidden building's merged map feature. */
-  const updateRest = (m: Map) => {
-    const source = m.getSource(REST_SOURCE) as unknown as { setData?: (d: unknown) => void } | undefined;
-    if (!source?.setData) return;
-    const ids = maskedIds(hidden);
-    const features = ids.length
-      ? m.querySourceFeatures("openmaptiles", { sourceLayer: "building", filter: ["in", ["id"], ["literal", ids]] as FilterSpecification })
-      : [];
-    source.setData(toFeatureCollection(restOf(features, hidden)));
-  };
-  const scheduleRest = (m: Map) => {
-    window.clearTimeout(restTimer);
-    restTimer = window.setTimeout(() => { if (map === m && styleReady) { updateRest(m); architecture?.refresh(); } }, 150);
-  };
+  const footprintId = (b: MaskedBuilding) => JSON.stringify(b.footprint?.[0]?.[0] ?? b.id);
   const applyHidden = (m: Map) => {
-    for (const id of BUILDING_LAYERS) if (m.getLayer(id)) m.setFilter(id, hiddenFilter());
-    if (m.getLayer("runub-building-base")) syncRestLayers(m);
-    updateRest(m);
+    for (const id of BUILDING_LAYERS) if (m.getLayer(id) && JSON.stringify(m.getFilter(id) ?? null) !== JSON.stringify(hiddenFilter())) m.setFilter(id, hiddenFilter());
+    // When a building was hidden or shown, the map takes its tiles again (from the browser's cache),
+    // cut anew: under a new URL, so no tile cut before the change survives anywhere in MapLibre.
+    const before = masked.map(footprintId).sort().join("|");
+    const after = hidden.map(footprintId).sort().join("|");
+    masked = hidden;
+    const source = m.getSource("openmaptiles") as unknown as { tiles?: string[]; setTiles?: (t: string[]) => void } | undefined;
+    if (before !== after && source?.tiles?.length && source.setTiles) source.setTiles(source.tiles.map(maskedTilesUrl));
     architecture?.refresh();
   };
   const applyHighlight = (m: Map) => {
@@ -235,7 +211,6 @@ export function createWorldMap(
     paint("runub-building-outline", "line-color", theme.buildingOutline ?? theme.ground.soil);
     applyEnvironmentLighting(map, k);
     applyKineticRoadTheme(map, night);
-    if (map.getLayer(restId("runub-building-base"))) syncRestLayers(map);
     architecture?.setPalette({ visualMode: visual, phase });
   }
 
@@ -263,6 +238,7 @@ export function createWorldMap(
         ...INITIAL_VIEW,
         attributionControl: { compact: true },
         canvasContextAttributes: { antialias: true },
+        transformRequest: maskTileRequest,
       });
     } catch (error) {
       console.error("[Studio] map could not start", error);
@@ -302,8 +278,6 @@ export function createWorldMap(
       if (styleReady && event.sourceId === "openmaptiles" && event.sourceDataType === "content") {
         m.once("render", markReady);
       }
-      // New tiles can carry more of a hidden building's group: redraw it with them.
-      if (styleReady && hidden.length && event.sourceId === "openmaptiles" && event.tile) scheduleRest(m);
     });
     m.on("error", (event) => {
       console.error("[Studio] map error", event.error);
@@ -352,6 +326,7 @@ export function createWorldMap(
     current: () => map,
     setHiddenBuildings(buildings) {
       hidden = buildings.map((b) => ({ id: b.id, footprint: b.footprint }));
+      setMaskFootprints(hidden.flatMap((b) => (b.footprint ? [b.footprint] : [])));
       if (map && styleReady) applyHidden(map);
     },
     highlightBuilding(building) {
@@ -362,8 +337,7 @@ export function createWorldMap(
     buildingAt(x, y) {
       if (!map?.getLayer("runub-building-base")) return null;
       const m = map;
-      const layers = ["runub-building-base", restId("runub-building-base")].filter((id) => m.getLayer(id));
-      const hits = m.queryRenderedFeatures([x, y], { layers })
+      const hits = m.queryRenderedFeatures([x, y], { layers: ["runub-building-base"] })
         .filter((f) => typeof f.id === "number");
       if (!hits.length) return null;
       // Several extruded buildings can lie on the view ray; keep the one in front (see building-pick.ts).

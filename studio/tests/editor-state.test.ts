@@ -121,6 +121,19 @@ describe("editor state", () => {
   });
 });
 
+describe("locked objects", () => {
+  it("locks and unlocks in one undo step each; a copy starts unlocked", () => {
+    const s = new EditorState([], ids);
+    const o = s.add(asset, at)!;
+    s.update(o.id, { locked: true });
+    expect(s.find(o.id)!.locked).toBe(true);
+    const copy = s.duplicate(o.id)!;
+    expect(copy.locked).toBe(false);
+    s.undo(); s.undo();
+    expect(s.find(o.id)!.locked).toBeFalsy();
+  });
+});
+
 describe("hidden map buildings", () => {
   const blueSky = { id: 2420331442, lng: 106.917, lat: 47.919, height: 105 };
   it("hides once, shows again, and undoes", () => {

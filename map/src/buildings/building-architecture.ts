@@ -490,10 +490,6 @@ class BuildingArchitectureModule implements LayerModule {
     cpuMs: 0, queryMs: 0, maxBatchMs: 0, readyMs: 0, cacheHits: 0, updates: 0,
   };
 
-  /** Other building layers to dress with facades (the Studio redraws some buildings itself). */
-  private extraLayers: string[] = [];
-  setExtraLayers(ids: readonly string[]): void { this.extraLayers = [...ids]; this.refresh(); }
-
   constructor(palette: BuildingPalette) {
     // Tiny crown meshes fade independently; native building bodies stay opaque.
     for (const material of [...this.materials, this.trim]) {
@@ -620,7 +616,7 @@ class BuildingArchitectureModule implements LayerModule {
     const features = context.map.queryRenderedFeatures(
       [[-DISCOVERY_BUFFER_PX, -DISCOVERY_BUFFER_PX],
         [canvas.clientWidth + DISCOVERY_BUFFER_PX, canvas.clientHeight + DISCOVERY_BUFFER_PX]],
-      { layers: ["runub-building-base", ...this.extraLayers.filter(id => context.map.getLayer(id))] });
+      { layers: ["runub-building-base"] });
     const queryMs = performance.now() - started;
     // If a tile is still uploading, retry after its next rendered frame.
     if (!features.length && !context.map.isSourceLoaded("openmaptiles")) {
@@ -1068,8 +1064,6 @@ export class BuildingArchitectureLayer extends ModuleLayer {
 
   setPalette(palette: BuildingPalette): void { this.architecture.setPalette(palette); }
   refresh(): void { this.architecture.refresh(); }
-  /** Extra fill-extrusion layers whose buildings also get facades; none on the NUDEL map itself. */
-  setExtraLayers(ids: readonly string[]): void { this.architecture.setExtraLayers(ids); }
   getStats() { return this.architecture.getStats(); }
   getSelection() { return this.architecture.getSelection(); }
   setDiagnosticDetails(details: { windows: boolean; roofs: boolean }) { this.architecture.setDiagnosticDetails(details); }

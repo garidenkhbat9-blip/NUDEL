@@ -25,18 +25,18 @@ describe("fitting a model to a hidden building", () => {
   it("stretches a model to the footprint and height", () => {
     const fit = fitToBuilding([10, 5, 4], { footprint: rect(40, 12, 0), height: 30 }, "exact")!;
     expect(fit.heading).toBeCloseTo(0, 3);
-    expect(fit.scale).toBe(1);
-    expect(fit.stretch![0] * 10).toBeCloseTo(40, 1);
-    expect(fit.stretch![1] * 5).toBeCloseTo(30, 5);
-    expect(fit.stretch![2] * 4).toBeCloseTo(12, 1);
+    expect(fit.scale).toBeCloseTo(6, 5); // 30 m tall / 5 m model
+    expect(fit.stretch![0] * 10 * fit.scale).toBeCloseTo(40, 1);
+    expect(fit.stretch![1] * 5 * fit.scale).toBeCloseTo(30, 5);
+    expect(fit.stretch![2] * 4 * fit.scale).toBeCloseTo(12, 1);
     expect(fit.altitude).toBe(0);
   });
 
   it("turns a model whose long side is its length onto the building's long side", () => {
     const fit = fitToBuilding([4, 5, 10], { footprint: rect(40, 12, 0), height: 30 }, "exact")!;
     expect(fit.heading).toBeCloseTo(90, 3);
-    expect(fit.stretch![0] * 4).toBeCloseTo(12, 1);
-    expect(fit.stretch![2] * 10).toBeCloseTo(40, 1);
+    expect(fit.stretch![0] * 4 * fit.scale).toBeCloseTo(12, 1);
+    expect(fit.stretch![2] * 10 * fit.scale).toBeCloseTo(40, 1);
   });
 
   it("keeps proportions when asked: as big as fits on the footprint", () => {

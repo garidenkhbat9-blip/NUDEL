@@ -1,10 +1,10 @@
 import {
   Box3, Box3Helper, BufferGeometry, Color, Float32BufferAttribute, Group, Line, LineBasicMaterial,
-  Mesh, MeshBasicMaterial, PMREMGenerator, RingGeometry, SphereGeometry, Vector3, WebGLRenderer, type Object3D,
+  Mesh, MeshBasicMaterial, PMREMGenerator, RingGeometry, Shape, ShapeGeometry, SphereGeometry, Vector2, Vector3, WebGLRenderer, type Object3D,
 } from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { CustomRenderMethodInput, Map as MlMap } from "maplibre-gl";
-import { ModuleLayer, localPosition, type LayerModule, type ModuleContext } from "maplibre-landmarks";
+import { ModuleLayer, THEMES, localPosition, type LayerModule, type ModuleContext, type Theme } from "maplibre-landmarks";
 import type { Origin } from "maplibre-landmarks";
 import { instantiate, type ModelCache } from "./asset-loader";
 import { placedSize, type PlacedObject } from "./model";
@@ -19,6 +19,18 @@ const hitCentre = new Vector3();
 const hitSize = new Vector3();
 const DEG = Math.PI / 180;
 
+/**
+ * How placed objects sit in the NUDEL city at each time of day. The shared light rig already follows
+ * the map (setTheme); the neutral room reflections used for glass and metal must dim with it, or a
+ * model glows like noon at night. Shadows use the map's own building-shadow colours.
+ */
+const LOOK: Record<Theme, { reflections: number; shadow: string; shadowOpacity: number; atmosphere: AtmosphereMode }> = {
+  day: { reflections: 1, shadow: "#283B58", shadowOpacity: 0.3, atmosphere: "day" },
+  dawn: { reflections: 0.55, shadow: "#1B2740", shadowOpacity: 0.36, atmosphere: "golden" },
+  dusk: { reflections: 0.45, shadow: "#141E33", shadowOpacity: 0.4, atmosphere: "golden" },
+  night: { reflections: 0.12, shadow: "#040C1A", shadowOpacity: 0.48, atmosphere: "night" },
+};
+
 interface Node {
   object: PlacedObject;
   holder: Group;
@@ -30,10 +42,23 @@ interface Node {
   builtKey?: string;
   appliedAtmosphere?: AtmosphereMode;
   appliedSpeed?: number;
+  /** Ground shadow cast away from the sun, like the map's own buildings. */
+  shadow?: Mesh;
+  shadowKey?: string;
 }
 
 /** What, if changed, needs the module's scene rebuilt (its code reads these only at creation). */
 const buildKey = (o: PlacedObject) => JSON.stringify([o.module?.preset ?? 0, o.module?.route ?? null]);
+
+/** Convex hull of 2-D points (monotone chain), anticlockwise. */
+function hull2d(points: [number, number][]): [number, number][] {
+  const pts = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o: number[], a: number[], b: number[]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower: [number, number][] = []; const upper: [number, number][] = [];
+  for (const p of pts) { while (lower.length >= 2 && cross(lower.at(-2)!, lower.at(-1)!, p) <= 0) lower.pop(); lower.push(p); }
+  for (const p of pts.reverse()) { while (upper.length >= 2 && cross(upper.at(-2)!, upper.at(-1)!, p) <= 0) upper.pop(); upper.push(p); }
+  return [...lower.slice(0, -1), ...upper.slice(0, -1)];
+}
 
 /** Mercator helpers matching maplibre-landmarks (unit square world, metres via scale at latitude). */
 const mercX = (lng: number) => (180 + lng) / 360;
@@ -52,6 +77,11 @@ class ObjectsModule implements LayerModule {
   onModuleSize?: (assetId: string, size: [number, number, number]) => void;
   onBuilt?: (objectId: string) => void;
   private envReady = false;
+  private theme: Theme = "day";
+  private readonly shadowMaterial = new MeshBasicMaterial({
+    color: LOOK.day.shadow, transparent: true, opacity: LOOK.day.shadowOpacity, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  });
   private lastFrame = 0;
   private readonly started = performance.now();
 
@@ -94,6 +124,19 @@ class ObjectsModule implements LayerModule {
   onAdd(context: ModuleContext): void {
     this.context = context;
     context.scene.add(this.root, this.selection);
+    this.themeChanged(context.core.theme);
+  }
+
+  /** The map switched day/night (Studio's Цаг): match its light, reflections, shadows and modules. */
+  themeChanged(theme: Theme): void {
+    this.theme = theme;
+    const look = LOOK[theme] ?? LOOK.day;
+    if (this.context) this.context.scene.environmentIntensity = look.reflections;
+    this.shadowMaterial.color.set(look.shadow);
+    this.shadowMaterial.opacity = look.shadowOpacity;
+    this.mapAtmosphere = look.atmosphere;
+    for (const node of this.nodes.values()) node.shadowKey = undefined;
+    this.context?.requestRepaint();
   }
 
   update(): void {}
@@ -108,6 +151,7 @@ class ObjectsModule implements LayerModule {
     if (!(renderer instanceof WebGLRenderer)) { this.envReady = true; return; }
     const pmrem = new PMREMGenerator(renderer);
     this.context.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.context.scene.environmentIntensity = (LOOK[this.theme] ?? LOOK.day).reflections;
     pmrem.dispose();
     renderer.resetState();
     this.envReady = true;
@@ -144,9 +188,46 @@ class ObjectsModule implements LayerModule {
       const st = o.stretch ?? [1, 1, 1];
       node.holder.scale.set(o.scale * st[0], o.scale * st[1], o.scale * st[2]);
       node.holder.visible = o.visible && !!node.size;
+      this.placeShadow(node, x, z);
       this.applyModuleSettings(node);
     }
     this.placeSelection(origin);
+  }
+
+  /**
+   * The object's ground shadow: its footprint swept away from the sun by its height (the outline of
+   * footprint and roof projected on the ground), in the map's building-shadow colour.
+   */
+  private placeShadow(node: Node, x: number, z: number): void {
+    const o = node.object;
+    const show = o.visible && !!node.size && !node.runtime?.hit && o.altitude < 1;
+    if (!show) { if (node.shadow) node.shadow.visible = false; return; }
+    const [w, h, d] = placedSize(node.size!, o);
+    const sun = THEMES[this.theme]?.sunDir ?? [-0.5, 1, 0.5];
+    const flat = Math.hypot(sun[0], sun[2]) || 1;
+    // Shadow length h / tan(elevation), kept short enough to read as a soft contact shadow.
+    const length = Math.min(h * 0.6, (h * flat) / Math.max(0.2, sun[1]));
+    const sx = (-sun[0] / flat) * length;
+    const sz = (-sun[2] / flat) * length;
+    const key = [w, d, h, o.heading, this.theme].map((v) => (typeof v === "number" ? v.toFixed(2) : v)).join(":");
+    if (node.shadowKey !== key) {
+      const t = -o.heading * DEG;
+      const corners = [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]].map(([cx, cz]) =>
+        [cx * Math.cos(t) + cz * Math.sin(t), -cx * Math.sin(t) + cz * Math.cos(t)] as [number, number]);
+      const pts = hull2d([...corners, ...corners.map(([a, b]) => [a + sx, b + sz] as [number, number])]);
+      // Shape is drawn in x/y; lying flat, its y becomes -z, so flip z.
+      const shape = new Shape(pts.map(([a, b]) => new Vector2(a, -b)));
+      node.shadow?.geometry.dispose();
+      if (!node.shadow) {
+        node.shadow = new Mesh(new ShapeGeometry(shape), this.shadowMaterial);
+        node.shadow.rotation.x = -Math.PI / 2;
+        node.shadow.renderOrder = 1;
+        this.root.add(node.shadow);
+      } else node.shadow.geometry = new ShapeGeometry(shape);
+      node.shadowKey = key;
+    }
+    node.shadow!.position.set(x, 0.04, z);
+    node.shadow!.visible = true;
   }
 
   private applyModuleSettings(node: Node): void {
@@ -186,14 +267,14 @@ class ObjectsModule implements LayerModule {
     }
     this.boxHelper.visible = !this.box.isEmpty() && !this.routeEditing;
     // Resize handle on the top corner of the outline; sized to stay grabbable at any zoom.
-    this.handleVisible = this.boxHelper.visible;
+    this.handleVisible = this.boxHelper.visible && !o.locked;
     this.handlePosition.copy(this.box.max);
     this.handle.position.copy(this.handlePosition);
     this.handle.scale.setScalar(Math.max(0.6, radius * 0.035));
     this.handle.visible = this.handleVisible;
     // Rotate handle on the ring where the object's front (+x) points; heading turns clockwise.
     const turn = (o.heading * Math.PI) / 180;
-    this.rotateVisible = this.ring.visible && !this.routeEditing;
+    this.rotateVisible = this.ring.visible && !this.routeEditing && !o.locked;
     this.rotatePosition.set(x + Math.cos(turn) * radius, 0.05, z + Math.sin(turn) * radius);
     this.rotateHandle.position.copy(this.rotatePosition);
     this.rotateHandle.scale.setScalar(Math.max(0.6, radius * 0.06));
@@ -250,6 +331,7 @@ class ObjectsModule implements LayerModule {
 
   private drop(id: string, node: Node): void {
     this.root.remove(node.holder);
+    if (node.shadow) { this.root.remove(node.shadow); node.shadow.geometry.dispose(); }
     node.runtime?.dispose();
     this.nodes.delete(id);
   }
@@ -352,7 +434,8 @@ export class ObjectsLayer extends ModuleLayer {
   private candidate(id: string): PickCandidate | null {
     const node = this.objects.nodes.get(id);
     const canvas = this.mapRef?.getCanvas();
-    if (!node?.size || !node.object.visible || !this.matrix || !canvas) return null;
+    // A locked object is part of the map: clicks on it go to the map (select it from the Objects list).
+    if (!node?.size || !node.object.visible || node.object.locked || !this.matrix || !canvas) return null;
     const hit = node.runtime?.hit;
     const origin = this.objects.lastOrigin;
     if (hit && origin) {

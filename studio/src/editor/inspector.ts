@@ -44,6 +44,8 @@ export class Inspector {
   private inputs = new Map<NumberKey | "name" | "visible", HTMLInputElement>();
   private sizeText?: HTMLElement;
   private fitBox?: HTMLElement;
+  private lockInput2?: HTMLInputElement;
+  private lockNote?: HTMLElement;
   private fitSignature = "";
 
   constructor(opts: {
@@ -110,6 +112,7 @@ export class Inspector {
           h("p", { class: "field-note", text: isModuleAsset(object.assetId) ? `Модуль: ${asset?.name ?? ""}` : asset ? `Asset: ${asset.name}` : "Asset олдсонгүй" }),
         ),
       ),
+      this.lockSection(),
       ...(moduleSection ? [moduleSection] : []),
       ...(this.routes.spec(object) ? [this.routeSection = h("section", { class: "panel-section route-section", attrs: { "aria-labelledby": "route-title" } })] : []),
       ...GROUPS.map((group) => h("section", { class: "panel-section" },
@@ -124,7 +127,7 @@ export class Inspector {
       h("section", { class: "panel-section panel-actions" },
         h("button", { class: "btn btn-ghost", type: "button", on: { click: () => this.actions.duplicate(object.id) } },
           icon("copy"), h("span", { text: "Хуулбарлах" })),
-        h("button", { class: "btn btn-ghost danger", type: "button", on: { click: () => this.actions.remove(object.id) } },
+        h("button", { class: "btn btn-ghost danger", type: "button", attrs: { "data-action": "remove" }, on: { click: () => this.actions.remove(object.id) } },
           icon("trash"), h("span", { text: "Устгах" })),
       ),
       h("section", { class: "panel-section shortcuts", attrs: { "aria-labelledby": "shortcuts-title" } },
@@ -237,6 +240,19 @@ export class Inspector {
     );
   }
 
+  /** Lock: the object becomes part of the map (no dragging, turning, resizing; clicks go to the map). */
+  private lockSection(): HTMLElement {
+    this.lockInput2 = h("input", {
+      type: "checkbox", id: "f-locked", attrs: { name: "locked" },
+      on: { change: (e) => this.commit({ locked: (e.target as HTMLInputElement).checked }) },
+    });
+    this.lockNote = h("p", { class: "field-note" });
+    return h("section", { class: "panel-section lock-section" },
+      h("label", { class: "check-row", attrs: { for: "f-locked" } }, this.lockInput2,
+        h("span", { text: "Түгжих — газрын зургийн нэг хэсэг болгох" })),
+      this.lockNote);
+  }
+
   /** "Put it where the old building stood": fits the object to a hidden NUDEL building's footprint. */
   private fitSection(): HTMLElement {
     this.fitSignature = "";
@@ -251,7 +267,8 @@ export class Inspector {
     if (!box) return;
     const usable = this.state.hiddenBuildings.filter((b) => b.footprint?.[0]?.length);
     const ready = !!this.baseSizeOf(object.id);
-    const signature = `${usable.map(hiddenKey).join("|")}:${ready}`;
+    const locked = !!object.locked;
+    const signature = `${usable.map(hiddenKey).join("|")}:${ready}:${locked}`;
     if (signature === this.fitSignature || box.contains(document.activeElement)) return;
     this.fitSignature = signature;
     if (!usable.length) {
@@ -279,9 +296,9 @@ export class Inspector {
         h("label", { class: "field-label", attrs: { for: "f-fit-building" }, text: "Хуучин барилга" }),
         select),
       h("div", { class: "fit-actions" },
-        h("button", { class: "btn btn-primary", type: "button", disabled: !ready,
+        h("button", { class: "btn btn-primary", type: "button", disabled: !ready || locked,
           on: { click: () => fit("exact") } }, h("span", { text: "Яг тааруулах" })),
-        h("button", { class: "btn btn-ghost", type: "button", disabled: !ready,
+        h("button", { class: "btn btn-ghost", type: "button", disabled: !ready || locked,
           on: { click: () => fit("proportional") } }, h("span", { text: "Харьцаагаар багтаах" })),
       ),
       h("p", { class: "field-note", text: "Яг тааруулах: суурь, чиглэл, өргөн, урт, өндрийг хуучин барилгатай ижил болгоно (загварыг сунгана). Харьцаагаар багтаах: загварын хэлбэрийг хадгалж суурин дээр багтаана." }),
@@ -407,10 +424,19 @@ export class Inspector {
     const visible = this.inputs.get("visible");
     if (visible) visible.checked = object.visible;
     this.renderFit(object);
+    const locked = !!object.locked;
+    if (this.lockInput2) this.lockInput2.checked = locked;
+    if (this.lockNote) this.lockNote.textContent = locked
+      ? "Түгжээтэй: хөдлөхгүй, эргэхгүй, газрын зураг дээр дарахад сонгогдохгүй. Засах бол түгжээг авна уу."
+      : "Түгжвэл барилга газрын зургийн нэг хэсэг болж, санамсаргүй хөдлөхгүй.";
+    for (const [key, input] of this.inputs) if (key !== "name" && key !== "visible") input.disabled = locked;
+    this.root.classList.toggle("is-locked", locked);
+    const remove = this.root.querySelector<HTMLButtonElement>('[data-action="remove"]');
+    if (remove) remove.disabled = locked;
     const base = this.baseSizeOf(object.id);
     const size = base ? placedSize(base, object) : undefined;
     this.sizeInputs.forEach((input, axis) => {
-      input.disabled = !size;
+      input.disabled = !size || locked;
       if (document.activeElement !== input) input.value = size ? String(Math.round(size[axis] * 100) / 100) : "";
     });
     if (this.sizeText) {
