@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { footprintKey, toFeatureCollection } from "../src/world/building-mask";
+import { footprintKey, toFeatureCollection, wholeBuilding } from "../src/world/building-mask";
 import type { Polygon } from "../src/world/building-pick";
 
 const box = (x: number, y: number, w = 0.0001, h = 0.0001): Polygon => [[[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]]];
@@ -17,5 +17,17 @@ describe("hidden building helpers", () => {
   it("tells buildings of one merged map feature apart by key", () => {
     expect(footprintKey(1, a)).not.toBe(footprintKey(1, b));
     expect(footprintKey(1)).toBe("1");
+  });
+
+  it("collects every tile piece of one building, not its neighbours", () => {
+    // A tower cut at a tile edge: each tile keeps a piece reaching a little past the edge.
+    const left: Polygon = [[[106.92, 47.91], [106.9206, 47.91], [106.9206, 47.9104], [106.92, 47.9104], [106.92, 47.91]]];
+    const right: Polygon = [[[106.9204, 47.91], [106.921, 47.91], [106.921, 47.9104], [106.9204, 47.9104], [106.9204, 47.91]]];
+    // Same group, touching wall to wall (a row house), and one far away.
+    const rowHouse: Polygon = [[[106.921, 47.91], [106.9215, 47.91], [106.9215, 47.9104], [106.921, 47.9104], [106.921, 47.91]]];
+    const neighbour = box(106.93, 47.91);
+    const whole = wholeBuilding(left, [left, right, rowHouse, neighbour]);
+    expect(whole.parts).toEqual([left, right]);
+    expect(whole.footprint).toBeDefined();
   });
 });

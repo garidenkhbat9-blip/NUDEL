@@ -11,6 +11,8 @@ export interface HiddenBuilding {
   id: number;
   /** This building's own footprint; drafts saved before it hide the whole map feature. */
   footprint?: Polygon;
+  /** Every piece of it in the map tiles (a building on a tile edge is cut in two there). */
+  parts?: Polygon[];
   /** Where it was, to list and find it again. */
   lng: number;
   lat: number;

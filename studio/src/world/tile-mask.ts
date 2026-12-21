@@ -18,16 +18,20 @@ const TILE_HOST = "https://tiles.openfreemap.org/planet/";
 type P = { x: number; y: number };
 type LngLat = [number, number];
 
-let footprints: Polygon[] = [];
+/** A hidden building piece: only polygons of the same map feature id are cut (when id is known). */
+export interface Mask { id?: number; polygon: Polygon }
+
+let footprints: Mask[] = [];
 // Tiles wait (briefly) for the saved draft's hidden buildings, so none flashes up on a reload.
 let markReady: () => void = () => {};
 const ready = new Promise<void>((resolve) => { markReady = resolve; });
 const READY_TIMEOUT_MS = 4000;
 
-/** The footprints to cut out from now on (lng/lat polygons). */
-export function setMaskFootprints(next: readonly Polygon[]): void {
+/** The footprints to cut out from now on (lng/lat polygons, each with its map feature id). */
+export function setMaskFootprints(next: readonly Mask[]): void {
   markReady();
-  footprints = next.filter((f) => f?.[0]?.length >= 3).map((f) => f.map((ring) => ring.map(([x, y]) => [x, y] as LngLat)));
+  footprints = next.filter((m) => m.polygon?.[0]?.length >= 3)
+    .map((m) => ({ id: m.id, polygon: m.polygon.map((ring) => ring.map(([x, y]) => [x, y] as LngLat)) }));
 }
 
 /** transformRequest hook: sends OpenFreeMap vector tiles through the mask. */
@@ -106,26 +110,34 @@ const inside = (p: P, ring: P[]) => {
 };
 
 /**
- * True when a tile polygon is the hidden building: their centres fall inside each other's outline.
- * A much larger polygon (a whole block merged together at a low zoom) is kept, so no neighbours vanish.
+ * True when a tile polygon is (a piece of) the hidden building: it shares at least three corners
+ * with one of its pieces (the same building, cut differently at a tile edge), or, for a polygon of
+ * similar size, their centres fall inside each other. A much larger polygon (a whole block merged
+ * together at a low zoom) is kept, so no neighbours vanish.
  */
 export function isHidden(outer: P[], footprint: P[]): boolean {
   if (outer.length < 3 || footprint.length < 3) return false;
+  // Count distinct corners (a closed ring repeats its first point at the end).
+  const corners = outer.length > 1 && outer[0].x === outer.at(-1)!.x && outer[0].y === outer.at(-1)!.y ? outer.slice(0, -1) : outer;
+  let shared = 0;
+  for (const p of corners) if (footprint.some((q) => Math.abs(p.x - q.x) <= 2 && Math.abs(p.y - q.y) <= 2)) shared++;
+  if (shared >= 3) return true;
+  // Overlap by centres only for a polygon of similar size: never a whole merged block.
   const a = area(outer); const f = area(footprint);
   if (!(f > 0) || a > f * 4) return false;
   return inside(centre(outer), footprint) || inside(centre(footprint), outer);
 }
 
 /** Cuts the footprints out of the tile's "building" layer; returns the tile unchanged when none apply. */
-export function maskTile(data: ArrayBuffer, z: number, x: number, y: number, masks: readonly Polygon[]): ArrayBuffer {
+export function maskTile(data: ArrayBuffer, z: number, x: number, y: number, masks: readonly Mask[]): ArrayBuffer {
   if (!masks.length) return data;
   const tile = new VectorTile(new PbfReader(new Uint8Array(data)));
   const layer = tile.layers.building;
   if (!layer) return data;
   const extent = layer.extent;
   const margin = extent / 8;
-  const local = masks.map((m) => m[0].map((p) => toTile(p, z, x, y, extent)))
-    .filter((ring) => ring.some((p) => p.x > -margin && p.x < extent + margin && p.y > -margin && p.y < extent + margin));
+  const local = masks.map((m) => ({ id: m.id, ring: m.polygon[0].map((p) => toTile(p, z, x, y, extent)) }))
+    .filter(({ ring }) => ring.some((p) => p.x > -margin && p.x < extent + margin && p.y > -margin && p.y < extent + margin));
   if (!local.length) return data;
 
   let changed = false;
@@ -136,7 +148,10 @@ export function maskTile(data: ArrayBuffer, z: number, x: number, y: number, mas
     const geometry = feature.loadGeometry();
     if (feature.type !== 3) { features.push(feature); geometries.push(geometry); continue; }
     const polygons = classifyRings(geometry);
-    const keep = polygons.filter((poly) => !local.some((ring) => isHidden(poly[0], ring)));
+    // Only the hidden building's own feature: a tower standing on a hidden podium stays.
+    const own = local.filter((m) => m.id === undefined || m.id === feature.id);
+    if (!own.length) { features.push(feature); geometries.push(geometry); continue; }
+    const keep = polygons.filter((poly) => !own.some((m) => isHidden(poly[0], m.ring)));
     if (keep.length !== polygons.length) changed = true;
     if (!keep.length) continue;
     features.push(feature);

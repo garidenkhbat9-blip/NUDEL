@@ -32,3 +32,19 @@ describe("picking the building in front", () => {
     expect(frontmost([], rayAt)).toBeNull();
   });
 });
+
+import { frontmostOnScreen } from "../src/world/building-pick";
+
+describe("picking with the real camera projection", () => {
+  // A simple oblique camera: 1 px per 0.0001°, and every metre of height lifts a point 0.5 px up the screen.
+  const project = (lng: number, lat: number, alt: number) => ({ x: lng * 10_000, y: -lat * 10_000 - alt * 0.5 });
+  const sq = (x: number, y: number, s: number) => [[[x, y], [x + s, y], [x + s, y + s], [x, y + s], [x, y]]] as [number, number][][];
+
+  it("takes the tall tower whose wall is under the pointer, not the podium around its foot", () => {
+    // Podium 92 m, wide; tower 135 m on it. The pointer is on the tower's wall above the podium roof.
+    const podium = { value: "podium", base: 0, height: 92, polygons: [sq(0, 0, 0.01)] };
+    const tower = { value: "tower", base: 0, height: 135, polygons: [sq(0.004, 0.004, 0.002)] };
+    const px = 0.005 * 10_000; const py = -0.005 * 10_000 - 120 * 0.5; // tower centre at 120 m
+    expect(frontmostOnScreen([podium, tower], project, px, py)).toBe("tower");
+  });
+});

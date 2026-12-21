@@ -257,7 +257,8 @@ async function startEditor() {
         exit: () => setBuildingTool(false),
         at: (x, y) => world.buildingAt(x, y),
         highlight: (building) => world.highlightBuilding(building),
-        hide: (b) => {
+        hide: (picked) => {
+          const b = picked.footprint ? world.wholeBuilding({ ...picked, footprint: picked.footprint }) : picked;
           state.hideBuilding(b);
           toasts.show(`Барилга нуугдлаа (${metresFmt.format(b.height)} м). Барилгаа тавиад сонгоод Inspector-ын «Барилгын оронд тавих» → «Яг тааруулах» дарна уу.`,
             { action: { label: "Буцаах", run: () => state.undo() } });

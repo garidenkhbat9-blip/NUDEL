@@ -14,8 +14,9 @@ import {
 import { BuildingArchitectureLayer } from "@nudel/map/buildings/building-architecture";
 import { roofOpacityExpression } from "@nudel/map/buildings/building-lod";
 import { applyKineticRoadTheme, installKineticRoads } from "@nudel/map/road-markings";
-import { frontmost, polygonsOf, type Polygon } from "./building-pick";
-import { toFeatureCollection, type MaskedBuilding } from "./building-mask";
+import { frontmost, frontmostOnScreen, polygonsOf, type Polygon, type Projector } from "./building-pick";
+import { projectPoint } from "./objects/screen-pick";
+import { toFeatureCollection, wholeBuilding, type MaskedBuilding } from "./building-mask";
 import { MASK_PROTOCOL, loadMaskedTile, maskTileRequest, maskedTilesUrl, setMaskFootprints } from "./tile-mask";
 import { INITIAL_VIEW, UB_CENTER, effectivePhase, themeKey, type TimeChoice } from "./view-state";
 
@@ -47,6 +48,8 @@ export interface WorldMap {
   highlightBuilding(building: { id: number; footprint?: Polygon } | null): void;
   /** The NUDEL building in front under a canvas point, if any, with its own footprint. */
   buildingAt(x: number, y: number): { id: number; lng: number; lat: number; height: number; footprint: Polygon } | null;
+  /** The clicked building with all its pieces from the loaded tiles (it may be cut at a tile edge). */
+  wholeBuilding<T extends { id: number; footprint: Polygon }>(building: T): T & { parts: Polygon[] };
 }
 
 const BUILDING_LAYERS = ["runub-building-shadow", "runub-building-base", "runub-building-roof", "runub-building-outline"];
@@ -82,6 +85,14 @@ export function createWorldMap(
     const legacy = [...new Set(hidden.filter((b) => !b.footprint).map((b) => b.id))];
     return (legacy.length ? ["!", ["in", ["id"], ["literal", legacy]]] : null) as FilterSpecification | null;
   };
+  /** The camera's projection of the last frame, kept by an invisible layer (MapLibre 6 hides it). */
+  let viewMatrix: ArrayLike<number> | undefined;
+  const probe: CustomLayerInterface = {
+    id: "studio-camera-probe", type: "custom", renderingMode: "3d",
+    render(_gl, options) { viewMatrix = (options as { defaultProjectionData?: { mainMatrix: ArrayLike<number> } }).defaultProjectionData?.mainMatrix; },
+  };
+  let facadeRefreshUntil = 0;
+  let facadeTimer: number | undefined;
   const footprintId = (b: MaskedBuilding) => JSON.stringify(b.footprint?.[0]?.[0] ?? b.id);
   const applyHidden = (m: Map) => {
     for (const id of BUILDING_LAYERS) if (m.getLayer(id) && JSON.stringify(m.getFilter(id) ?? null) !== JSON.stringify(hiddenFilter())) m.setFilter(id, hiddenFilter());
@@ -91,7 +102,20 @@ export function createWorldMap(
     const after = hidden.map(footprintId).sort().join("|");
     masked = hidden;
     const source = m.getSource("openmaptiles") as unknown as { tiles?: string[]; setTiles?: (t: string[]) => void } | undefined;
-    if (before !== after && source?.tiles?.length && source.setTiles) source.setTiles(source.tiles.map(maskedTilesUrl));
+    if (before !== after && source?.tiles?.length && source.setTiles) {
+      source.setTiles(source.tiles.map(maskedTilesUrl));
+      // Facades are built from the rendered buildings: rebuild them as the cut tiles come in.
+      facadeRefreshUntil = performance.now() + 10_000;
+      // The facade layer keeps tall buildings' crowns through tile reloads (against flicker), so it
+      // would keep a hidden tower's windows: start it afresh once the cut tiles are in.
+      m.once("idle", () => {
+        if (map !== m || !styleReady) return;
+        if (m.getLayer("runub-architecture")) m.removeLayer("runub-architecture");
+        architecture = undefined;
+        addBuildings(m);
+        applyTheme();
+      });
+    }
     architecture?.refresh();
   };
   const applyHighlight = (m: Map) => {
@@ -255,6 +279,7 @@ export function createWorldMap(
       hideClutter(m);
       applyEnvironmentLighting(m, key());
       addBuildings(m);
+      if (!m.getLayer(probe.id)) { try { m.addLayer(probe); } catch { /* picking falls back to an estimate */ } }
       installKineticRoads(m, phase === "night");
       applyTheme();
       applyRunUBTrees(m, phase);
@@ -277,6 +302,10 @@ export function createWorldMap(
     m.on("sourcedata", (event) => {
       if (styleReady && event.sourceId === "openmaptiles" && event.sourceDataType === "content") {
         m.once("render", markReady);
+      }
+      if (event.sourceId === "openmaptiles" && event.tile && performance.now() < facadeRefreshUntil) {
+        window.clearTimeout(facadeTimer);
+        facadeTimer = window.setTimeout(() => architecture?.refresh(), 250);
       }
     });
     m.on("error", (event) => {
@@ -325,8 +354,8 @@ export function createWorldMap(
     },
     current: () => map,
     setHiddenBuildings(buildings) {
-      hidden = buildings.map((b) => ({ id: b.id, footprint: b.footprint }));
-      setMaskFootprints(hidden.flatMap((b) => (b.footprint ? [b.footprint] : [])));
+      hidden = buildings.map((b) => ({ id: b.id, footprint: b.footprint, parts: b.parts }));
+      setMaskFootprints(hidden.flatMap((b) => (b.parts ?? (b.footprint ? [b.footprint] : [])).map((polygon) => ({ id: b.id, polygon }))));
       if (map && styleReady) applyHidden(map);
     },
     highlightBuilding(building) {
@@ -356,18 +385,33 @@ export function createWorldMap(
         return [ground.lng - (back * Math.sin(bearing)) / metresPerLng, ground.lat - (back * Math.cos(bearing)) / metresPerLat];
       };
       // One candidate per footprint: a merged feature holds many buildings, only one is under the cursor.
-      const picked = frontmost(hits.flatMap((hit) => polygonsOf(hit.geometry).map((polygon) => ({
+      const candidates = hits.flatMap((hit) => polygonsOf(hit.geometry).map((polygon) => ({
         value: { hit, polygon },
         base: Number(hit.properties?.render_min_height ?? 0),
         height: Number(hit.properties?.render_height ?? 0),
         polygons: [polygon],
-      }))), rayAt);
+      })));
+      // Exact: the real camera projection of the last frame; otherwise the estimated view ray.
+      const canvasEl = m.getCanvas();
+      const k = (lat: number) => 1 / (2 * Math.PI * 6371008.8 * Math.cos((lat * Math.PI) / 180));
+      const project: Projector | null = viewMatrix ? (lng, lat, altitude) => projectPoint(viewMatrix!, [
+        (180 + lng) / 360,
+        (180 - (180 / Math.PI) * Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360))) / 360,
+        altitude * k(lat),
+      ], canvasEl.clientWidth, canvasEl.clientHeight) : null;
+      const picked = project ? frontmostOnScreen(candidates, project, x, y) : frontmost(candidates, rayAt);
       if (!picked) return null;
       const { hit: f, polygon } = picked;
       highlightProps = { ...(f.properties ?? {}) };
       const at = m.unproject([x, y]);
       const height = Number(f.properties?.render_height ?? 0);
       return { id: f.id as number, lng: at.lng, lat: at.lat, height, footprint: polygon };
+    },
+    wholeBuilding(building) {
+      const candidates = map ? map.querySourceFeatures("openmaptiles", { sourceLayer: "building", filter: ["==", ["id"], building.id] as FilterSpecification })
+        .flatMap((f) => polygonsOf(f.geometry)) : [];
+      const whole = wholeBuilding(building.footprint, candidates);
+      return { ...building, footprint: JSON.parse(JSON.stringify(whole.footprint)) as Polygon, parts: JSON.parse(JSON.stringify(whole.parts)) as Polygon[] };
     },
     onMapCreated(listener) { createdListeners.push(listener); if (map) listener(map); },
   };

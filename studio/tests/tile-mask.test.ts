@@ -7,6 +7,7 @@ import type { Polygon } from "../src/world/building-pick";
 
 const Z = 14; const X = 12_057; const Y = 5_670; // a tile over central Ulaanbaatar
 const EXTENT = 4096;
+const FID = 33107980;
 /** Tile-coordinate square as a ring (clockwise in screen space = an outer ring). */
 const sq = (x: number, y: number, s: number): [number, number][] => [[x, y], [x + s, y], [x + s, y + s], [x, y + s], [x, y]];
 /** The same square in lng/lat (inverse of toTile). */
@@ -31,7 +32,7 @@ const read = (data: ArrayBuffer) => new VectorTile(new PbfReader(new Uint8Array(
 
 describe("cutting hidden buildings out of map tiles", () => {
   it("removes only the hidden building of a merged group, keeping its id and the other layers", () => {
-    const out = read(maskTile(tile(), Z, X, Y, [footprint(1000, 1000, 50)]));
+    const out = read(maskTile(tile(), Z, X, Y, [{ id: FID, polygon: footprint(1000, 1000, 50) }]));
     const f = out.layers.building.feature(0);
     expect(f.id).toBe(33107980);
     expect(f.properties.render_height).toBe(5);
@@ -41,17 +42,22 @@ describe("cutting hidden buildings out of map tiles", () => {
     expect(out.layers.transportation.length).toBe(1);
   });
 
+  it("never cuts another feature standing on the hidden footprint (a tower on a podium)", () => {
+    const data = tile();
+    expect(maskTile(data, Z, X, Y, [{ id: 999, polygon: footprint(1000, 1000, 50) }])).toBe(data);
+  });
+
   it("passes tiles without a hidden building through untouched", () => {
     const data = tile();
     expect(maskTile(data, Z, X, Y, [])).toBe(data);
     // A footprint far away (another tile).
-    expect(maskTile(data, Z, X, Y, [footprint(100_000, 100_000, 50)])).toBe(data);
+    expect(maskTile(data, Z, X, Y, [{ id: FID, polygon: footprint(100_000, 100_000, 50) }])).toBe(data);
   });
 
   it("drops a feature whose only building is hidden", () => {
     const bytes = fromGeojsonVt({ building: { features: [{ id: 1, type: 3, tags: {}, geometry: [sq(500, 500, 80)] }] } }, { version: 2, extent: EXTENT });
     const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-    expect(read(maskTile(data, Z, X, Y, [footprint(500, 500, 80)])).layers.building?.length ?? 0).toBe(0);
+    expect(read(maskTile(data, Z, X, Y, [{ id: 1, polygon: footprint(500, 500, 80) }])).layers.building?.length ?? 0).toBe(0);
   });
 
   it("keeps a whole merged block that only contains the hidden building", () => {
@@ -59,6 +65,15 @@ describe("cutting hidden buildings out of map tiles", () => {
     const small = [{ x: 180, y: 180 }, { x: 220, y: 180 }, { x: 220, y: 220 }, { x: 180, y: 220 }, { x: 180, y: 180 }];
     expect(isHidden(outer, small)).toBe(false);
     expect(isHidden(small, small)).toBe(true);
+  });
+
+  it("matches a piece by its corners, but not a neighbour sharing one wall", () => {
+    const piece = [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 30 }, { x: 0, y: 30 }, { x: 0, y: 0 }];
+    // The same piece as another tile carries it (corners off by a unit of rounding).
+    const again = piece.map((p) => ({ x: p.x + 1, y: p.y - 1 }));
+    const neighbour = [{ x: 40, y: 0 }, { x: 90, y: 0 }, { x: 90, y: 30 }, { x: 40, y: 30 }, { x: 40, y: 0 }];
+    expect(isHidden(again, piece)).toBe(true);
+    expect(isHidden(neighbour, piece)).toBe(false);
   });
 
   it("routes only OpenFreeMap vector tiles through the mask", () => {

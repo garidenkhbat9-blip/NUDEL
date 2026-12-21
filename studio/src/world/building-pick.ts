@@ -63,3 +63,44 @@ export function polygonsOf(geometry: { type: string; coordinates?: unknown }): P
   if (geometry.type === "MultiPolygon") return geometry.coordinates as Polygon[];
   return [];
 }
+
+/** Screen position of a ground point at an altitude (CSS px), or null behind the camera. */
+export type Projector = (lng: number, lat: number, altitude: number) => { x: number; y: number } | null;
+
+const inScreenRing = (px: number, py: number, ring: { x: number; y: number }[]) => {
+  let hit = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i]; const b = ring[j];
+    if ((a.y > py) !== (b.y > py) && px < ((b.x - a.x) * (py - a.y)) / (b.y - a.y) + a.x) hit = !hit;
+  }
+  return hit;
+};
+
+/**
+ * Exact version of entryAltitude for the real camera: the highest altitude at which the building's
+ * cross-section, drawn on screen, covers the pixel. Along one view ray altitude only falls with
+ * distance, so the building entered highest is the one in front.
+ */
+export function screenEntryAltitude(project: Projector, px: number, py: number, b: { base: number; height: number; polygons: Polygon[] }, steps = 64): number {
+  const top = Math.max(b.height, b.base);
+  const bottom = Math.min(b.height, b.base);
+  for (let i = 0; i <= steps; i++) {
+    const altitude = top - ((top - bottom) * i) / steps;
+    const covered = b.polygons.some(([outer]) => {
+      const ring = outer?.map(([lng, lat]) => project(lng, lat, altitude));
+      return !!ring && ring.length >= 3 && ring.every(Boolean) && inScreenRing(px, py, ring as { x: number; y: number }[]);
+    });
+    if (covered) return altitude;
+  }
+  return -1;
+}
+
+/** frontmost() with the real camera projection. */
+export function frontmostOnScreen<T>(candidates: BuildingCandidate<T>[], project: Projector, px: number, py: number): T | null {
+  let best: { value: T; altitude: number } | null = null;
+  for (const c of candidates) {
+    const altitude = screenEntryAltitude(project, px, py, c);
+    if (altitude >= 0 && (!best || altitude > best.altitude)) best = { value: c.value, altitude };
+  }
+  return best?.value ?? candidates[0]?.value ?? null;
+}
