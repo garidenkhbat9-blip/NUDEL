@@ -1,11 +1,18 @@
-import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, ShaderMaterial } from "three";
+import { BufferGeometry, Color, Float32BufferAttribute, FrontSide, ShaderMaterial } from "three";
 import type { BuildingTheme } from "./building-style";
 import { BUILDING_LOD } from "./building-lod";
 import { ENVIRONMENT_THEMES } from "../environment-theme";
 
 // A wall is just two triangles. All windows, mullions and edge lights are drawn
 // procedurally in one shared overlay pass, with no individual window meshes.
-export function facadeGeometry(rings: number[][][], base: number, height: number, seed: number): BufferGeometry {
+const OUTWARD_WOUND = [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]];
+const INWARD_WOUND = [[0, 0], [1, 1], [1, 0], [0, 0], [0, 1], [1, 1]];
+
+export function facadeGeometry(
+  rings: number[][][], base: number, height: number, seed: number,
+  /** Edges that are no wall (a map tile's cut through the building): no windows there. */
+  isCut?: (ringIndex: number, edgeIndex: number) => boolean,
+): BufferGeometry {
   const positions: number[] = [], uv: number[] = [], sizes: number[] = [], seeds: number[] = [], offsets: number[] = [];
   rings.forEach((ring, ringIndex) => {
     const area = ring.reduce((sum, a, i) => {
@@ -21,11 +28,14 @@ export function facadeGeometry(rings: number[][][], base: number, height: number
       perimeter += length;
       // Curved/slender towers can have genuine facets below half a metre.
       // Skip only degenerate edges; pane coordinates continue around the ring.
-      if (length < 0.02) return;
+      if (length < 0.02 || isCut?.(ringIndex, i)) return;
       // Offset along the actual wall normal, including courtyard walls. This
       // avoids both z-fighting and the old center-to-edge alignment error.
       const nx = sign * dz / length * 0.12, nz = -sign * dx / length * 0.12;
-      for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) {
+      // Wind every wall's triangles to face out of the building, so the panes are drawn from
+      // outside only: from inside a building (the camera zoomed into it) they would float in
+      // the air, since the native walls are not drawn from inside either.
+      for (const [u, v] of sign > 0 ? INWARD_WOUND : OUTWARD_WOUND) {
         positions.push(a[0] + dx * u + nx, base + (height - base) * v, a[2] + dz * u + nz);
         uv.push(length * u, (height - base) * v);
         sizes.push(length, height - base);
@@ -47,7 +57,7 @@ export function facadeGeometry(rings: number[][][], base: number, height: number
 
 export function createFacadeMaterial(): ShaderMaterial {
   return new ShaderMaterial({
-    side: DoubleSide, forceSinglePass: true, transparent: true, depthTest: true, depthWrite: false,
+    side: FrontSide, forceSinglePass: true, transparent: true, depthTest: true, depthWrite: false,
     // Depth bias toward the camera on top of the 12 cm normal offset: keeps the
     // overlay ahead of the native wall it covers on low-precision mobile depth
     // buffers and at grazing angles. Geometry is unchanged.

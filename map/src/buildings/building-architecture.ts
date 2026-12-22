@@ -59,6 +59,8 @@ export interface BuildingPalette {
 interface BuildingFootprint {
   key: string;
   rings: number[][][][];
+  /** The map tile the footprint was read from: its edges along the tile's cut are not walls. */
+  tile?: { z: number; x: number; y: number };
   center: [number, number];
   width: number;
   depth: number;
@@ -165,6 +167,32 @@ function polygonsOf(feature: BuildingFeature): number[][][][] {
 
 function ringsForShape(polygon: number[][][]): number[][][] {
   return polygon.map(facadeRing);
+}
+
+/**
+ * Zoomed in, MapLibre cuts the zoom-14 building data into many small tiles (plus a 1/32 tile
+ * buffer). The cut runs through buildings, and windows along it floated inside them and over
+ * streets. An edge lying on the cut (both ends on a tile line, its buffer line included) is no
+ * wall: it gets no windows.
+ */
+function tileCutEdges(rings: number[][][], tile?: { z: number; x: number; y: number }) {
+  if (!tile) return undefined;
+  const n = 2 ** tile.z;
+  const lines = (t: number) => [t - 1 / 32, t, t + 1, t + 1 + 1 / 32];
+  const xs = lines(tile.x), ys = lines(tile.y);
+  const onLine = (v: number, list: number[]) => list.findIndex(line => Math.abs(v - line) < 1e-3);
+  const toTile = ([longitude, latitude]: number[]) => {
+    const radians = latitude * Math.PI / 180;
+    return [(longitude + 180) / 360 * n, (1 - Math.asinh(Math.tan(radians)) / Math.PI) / 2 * n];
+  };
+  const tiled = rings.map(ring => ring.map(toTile));
+  return (ringIndex: number, edgeIndex: number) => {
+    const ring = tiled[ringIndex];
+    if (!ring) return false;
+    const a = ring[edgeIndex], b = ring[(edgeIndex + 1) % ring.length];
+    const ax = onLine(a[0], xs), ay = onLine(a[1], ys);
+    return (ax >= 0 && ax === onLine(b[0], xs)) || (ay >= 0 && ay === onLine(b[1], ys));
+  };
 }
 
 function touchesBuildingTileBoundary(feature: BuildingFeature): boolean {
@@ -312,9 +340,11 @@ function buildFootprint(
   const height = buildingHeight(properties);
   const base = buildingBase(properties);
 
+  const { _z: z, _x: x, _y: y } = feature as BuildingFeature & { _z?: number; _x?: number; _y?: number };
   return {
     key,
     rings: polygons,
+    tile: Number.isInteger(z) && Number.isInteger(x) && Number.isInteger(y) ? { z: z!, x: x!, y: y! } : undefined,
     center,
     width,
     depth,
@@ -766,9 +796,12 @@ class BuildingArchitectureModule implements LayerModule {
             let cached = this.cache.get(building.key);
             if (!cached) {
               const buildingOrigin = originAt(building.center);
-              const walls = building.rings.map(part => facadeGeometry(ringsForShape(part).map(ring =>
-                ring.map(point => localPosition(buildingOrigin, [point[0], point[1]]))),
-                building.base, building.height, building.seed));
+              const walls = building.rings.map(part => {
+                const rings = ringsForShape(part);
+                return facadeGeometry(rings.map(ring =>
+                  ring.map(point => localPosition(buildingOrigin, [point[0], point[1]]))),
+                  building.base, building.height, building.seed, tileCutEdges(rings, building.tile));
+              });
               const facade = mergeGeometries(walls, false);
               walls.forEach(wall => wall.dispose());
               if (!facade || !validGeometry(facade)) { facade?.dispose(); fallback++; continue; }

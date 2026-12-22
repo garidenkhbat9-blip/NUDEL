@@ -1,5 +1,6 @@
 import { Box3, Group, Vector3, type Object3D } from "three";
 import type { AtmosphereMode, SceneModuleInstance } from "./vendor/types/modules";
+import { mergeStaticMeshes } from "./static-merge";
 import type { Category } from "../objects/model";
 
 /**
@@ -144,6 +145,12 @@ const scene = (
     const custom = ctx.settings.route && spec && ctx.settings.route.length >= spec.min ? ctx.settings.route : undefined;
     const route = spec ? custom ?? (await spec.defaults()) : undefined;
     const instance = await load({ ...ctx, route });
+    // A still landmark (no route): merge its unmoving parts so it costs few draw calls.
+    if (!spec) {
+      let clock = 0;
+      instance.triggerAction?.();
+      mergeStaticMeshes(instance.group, (dt) => { clock += dt; instance.update(dt, clock); });
+    }
     const runtime = fromScene(instance, extra.speedHook, route);
     if (extra.speedHook && ctx.settings.speed !== undefined) runtime.setSpeed?.(ctx.settings.speed);
     return runtime;

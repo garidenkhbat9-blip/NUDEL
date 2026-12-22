@@ -19,6 +19,12 @@ const hitBox = new Box3();
 const hitCentre = new Vector3();
 const hitSize = new Vector3();
 const DEG = Math.PI / 180;
+/** Redraw rate while an animated object is on screen: 30 a second is smooth and halves the work. */
+const ANIMATION_FRAME_MS = 33;
+/** Moving bodies off screen (a robot walking its route) still move, at 2 redraws a second. */
+const OFFSCREEN_TICK_MS = 500;
+/** A show waiting for its start time is checked this often. */
+const SHOW_CHECK_MS = 5000;
 
 /**
  * How placed objects sit in the NUDEL city at each time of day. The shared light rig already follows
@@ -48,6 +54,8 @@ interface Node {
   shadowKey?: string;
   /** A show (the UFO) is playing its scheduled run now. */
   showRunning?: boolean;
+  /** The model or module itself (the holder's child), hidden while far off screen. */
+  content?: Object3D;
 }
 
 /** What, if changed, needs the module's scene rebuilt (its code reads these only at creation). */
@@ -87,6 +95,15 @@ class ObjectsModule implements LayerModule {
   });
   private lastFrame = 0;
   private readonly started = performance.now();
+  /** The map's camera (mercator → clip) and canvas size, from the last render: for on-screen tests. */
+  viewMatrix?: ArrayLike<number>;
+  viewSize: [number, number] = [0, 0];
+  /** Builds run one at a time (nearest the camera first), so the page never freezes for long. */
+  private buildQueue: Node[] = [];
+  private building = false;
+  /** Objects join the scene only once it is on the map, so their shaders compile before they show. */
+  private markAttached: () => void = () => {};
+  private attached = new Promise<void>((resolve) => { this.markAttached = resolve; });
 
   private readonly selection = new Group();
   private readonly ring: Mesh;
@@ -128,6 +145,7 @@ class ObjectsModule implements LayerModule {
     this.context = context;
     context.scene.add(this.root, this.selection);
     this.themeChanged(context.core.theme);
+    this.markAttached();
   }
 
   /** The map switched day/night (Studio's Цаг): match its light, reflections, shadows and modules. */
@@ -165,15 +183,29 @@ class ObjectsModule implements LayerModule {
     return renderer instanceof WebGLRenderer ? renderer.capabilities.getMaxAnisotropy() : 8;
   }
 
-  /** Advances every live module; asks for another frame while any is animating. */
-  frame(time: number): boolean {
-    const dt = this.lastFrame ? Math.min(0.1, (time - this.lastFrame) / 1000) : 0;
+  /**
+   * Advances the live modules and says when the map should draw again. Each animation frame
+   * redraws the whole map, so: 30 frames a second while an animated object is on screen, a slow
+   * tick (2 a second) while only off-screen moving bodies (a robot, a ship) need to go on, and
+   * none when nothing animated is around, so the map rests and panning stays smooth.
+   */
+  frame(time: number): boolean | number {
+    const dt = this.lastFrame ? Math.min(0.6, (time - this.lastFrame) / 1000) : 0;
     this.lastFrame = time;
     const elapsed = (time - this.started) / 1000;
-    let animating = false;
+    let onScreen = false;
+    let moving = false;
+    let waiting = false;
+    let revealed = false;
     for (const node of this.nodes.values()) {
+      // The map's camera has no frustum for three.js to cull with: skip drawing what is off screen.
+      if (node.content) {
+        const show = node.object.id === this.selectedId || this.onScreen(node);
+        // Came into view during this frame: draw once more so it does not wait for the next move.
+        if (show && !node.content.visible) revealed = true;
+        node.content.visible = show;
+      }
       if (!node.runtime || !node.object.visible) continue;
-      animating = true;
       const cycle = node.runtime.cycleSeconds;
       if (cycle) {
         // A show arrives at its start time, plays once from the beginning and leaves.
@@ -181,12 +213,47 @@ class ObjectsModule implements LayerModule {
         if (phase !== null && !node.showRunning) node.runtime.setPhaseTime?.(phase);
         node.showRunning = phase !== null;
         node.holder.visible = !!node.size && (phase !== null || node.object.id === this.selectedId);
-        if (!node.holder.visible) continue;
+        // Off stage until its next show: look again every few seconds to catch its start.
+        if (!node.holder.visible) { waiting ||= node.object.schedule?.on !== false; continue; }
       }
+      const seen = node.content?.visible !== false && this.onScreen(node);
+      // Still scenery off screen (a fountain) waits; moving bodies keep going their way.
+      if (!seen && !node.runtime.hit) continue;
       node.runtime.update(dt, elapsed);
+      if (seen) onScreen = true; else moving = true;
     }
-    if (!animating) this.lastFrame = 0;
-    return animating;
+    if (revealed) return true;
+    if (onScreen) return ANIMATION_FRAME_MS;
+    if (moving) return OFFSCREEN_TICK_MS;
+    this.lastFrame = 0;
+    if (waiting) return SHOW_CHECK_MS;
+    return false;
+  }
+
+  /** Whether any part of the object (or of its moving body) is in or near the view. */
+  private onScreen(node: Node): boolean {
+    const m = this.viewMatrix; const origin = this.lastOrigin;
+    const [w, h] = this.viewSize;
+    if (!m || !origin || !w || !node.holder.visible) return false;
+    let cx: number; let cy: number; let cz: number; let r: number;
+    const hit = node.runtime?.hit;
+    if (hit) {
+      hitBox.setFromObject(hit);
+      if (hitBox.isEmpty()) return false;
+      hitBox.getCenter(hitCentre); hitBox.getSize(hitSize);
+      [cx, cy, cz] = [hitCentre.x, hitCentre.y, hitCentre.z]; r = hitSize.length() / 2;
+    } else {
+      const size = node.size ? placedSize(node.size, node.object) : [50, 50, 50];
+      const p = node.holder.position;
+      [cx, cy, cz] = [p.x, p.y + size[1] / 2, p.z]; r = Math.hypot(size[0], size[1], size[2]) / 2;
+    }
+    const toMerc = (x: number, y: number, z: number): [number, number, number] => [origin.x + x * origin.scale, origin.y + z * origin.scale, y * origin.scale];
+    const c = projectPoint(m, toMerc(cx, cy, cz), w, h);
+    if (!c) return false;
+    const e = projectPoint(m, toMerc(cx + r, cy, cz), w, h);
+    const rp = e ? Math.hypot(e.x - c.x, e.y - c.y) : 0;
+    const margin = Math.max(rp, 40);
+    return c.x > -margin && c.x < w + margin && c.y > -margin && c.y < h + margin;
   }
 
   place(origin: Origin): void {
@@ -309,13 +376,37 @@ class ObjectsModule implements LayerModule {
       node.holder.name = object.id;
       this.nodes.set(object.id, node);
       this.root.add(node.holder);
-      this.build(node).catch((error) => {
-        console.error("[Studio] object could not be built", error);
-        this.onModelError?.(node.object, error);
-      });
+      this.buildQueue.push(node);
     }
     this.selectedId = selectedId;
+    void this.runBuilds();
     this.context?.requestRepaint();
+  }
+
+  /** Builds queued objects one by one, the one nearest the view first, a frame apart. */
+  private async runBuilds(): Promise<void> {
+    if (this.building) return;
+    this.building = true;
+    try {
+      while (this.buildQueue.length) {
+        const o = this.lastOrigin;
+        if (o) {
+          const d = (n: Node) => Math.hypot(mercX(n.object.lng) - o.x, mercY(n.object.lat) - o.y);
+          this.buildQueue.sort((a, b) => (a.object.id === this.selectedId ? -1 : b.object.id === this.selectedId ? 1 : d(a) - d(b)));
+        }
+        const node = this.buildQueue.shift()!;
+        if (this.nodes.get(node.object.id) !== node) continue;
+        try {
+          await this.build(node);
+        } catch (error) {
+          console.error("[Studio] object could not be built", error);
+          this.onModelError?.(node.object, error);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 16));
+      }
+    } finally {
+      this.building = false;
+    }
   }
 
   private async build(node: Node): Promise<void> {
@@ -338,9 +429,19 @@ class ObjectsModule implements LayerModule {
       node.size = model.size;
       content = instantiate(model);
     }
+    // Compile its shaders before it is drawn (in parallel where the browser can), so the first
+    // frame it appears in does not freeze the page compiling them all at once.
+    await this.attached;
+    if (this.nodes.get(object.id) !== node) { node.runtime?.dispose(); return; }
+    if (this.context) {
+      const ready = this.context.core.warmUp(content, this.context.scene);
+      this.context.requestRepaint();
+      await Promise.race([ready, new Promise((resolve) => setTimeout(resolve, 8000))]);
+      if (this.nodes.get(object.id) !== node) { node.runtime?.dispose(); return; }
+    }
     node.holder.add(content);
+    node.content = content;
     this.onBuilt?.(object.id);
-    if (this.context) void this.context.core.warmUp(content, this.context.scene);
     this.context?.requestRepaint();
   }
 
@@ -357,6 +458,7 @@ class ObjectsModule implements LayerModule {
   onRemove(): void {
     for (const [id, node] of this.nodes) this.drop(id, node);
     this.context = undefined;
+    this.attached = new Promise<void>((resolve) => { this.markAttached = resolve; });
     this.envReady = false;
   }
 }
@@ -401,6 +503,9 @@ export class ObjectsLayer extends ModuleLayer {
 
   render(gl: WebGL2RenderingContext, options: CustomRenderMethodInput): void {
     this.matrix = options.defaultProjectionData.mainMatrix;
+    this.objects.viewMatrix = this.matrix;
+    const canvas = this.mapRef?.getCanvas();
+    if (canvas) this.objects.viewSize = [canvas.clientWidth, canvas.clientHeight];
     this.objects.prepareEnvironment();
     super.render(gl, options);
   }
