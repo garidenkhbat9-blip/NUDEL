@@ -269,6 +269,8 @@ async function startEditor() {
 
   await library.load();
   layer.sync(state.objects, state.selectedId);
+  // Scheduled objects come and go with the clock: check every 30 s.
+  window.setInterval(() => layer.sync(state.objects, state.selectedId), 30_000);
   world.setHiddenBuildings(state.hiddenBuildings);
   renderHidden();
 }

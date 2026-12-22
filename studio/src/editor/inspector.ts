@@ -1,5 +1,6 @@
 import { hiddenKey, type EditorState, type HiddenBuilding, type ObjectPatch } from "../world/objects/editor-state";
 import { fitToBuilding, type FitMode } from "../world/objects/fit-building";
+import { describeSchedule, type Schedule } from "../world/objects/schedule";
 import { placedSize, resizeTo, type AssetMeta, type PlacedObject } from "../world/objects/model";
 import { fmt, h, icon } from "./dom";
 import type { RouteEditor } from "./route-editor";
@@ -45,6 +46,10 @@ export class Inspector {
   private sizeText?: HTMLElement;
   private fitBox?: HTMLElement;
   private lockInput2?: HTMLInputElement;
+  private scheduleOn?: HTMLInputElement;
+  private scheduleFrom?: HTMLInputElement;
+  private scheduleTo?: HTMLInputElement;
+  private scheduleNote?: HTMLElement;
   private lockNote?: HTMLElement;
   private fitSignature = "";
 
@@ -113,6 +118,7 @@ export class Inspector {
         ),
       ),
       this.lockSection(),
+      this.scheduleSection(),
       ...(moduleSection ? [moduleSection] : []),
       ...(this.routes.spec(object) ? [this.routeSection = h("section", { class: "panel-section route-section", attrs: { "aria-labelledby": "route-title" } })] : []),
       ...GROUPS.map((group) => h("section", { class: "panel-section" },
@@ -154,13 +160,17 @@ export class Inspector {
     if (active instanceof HTMLInputElement && section.contains(active)) return;
     const focusKey = active instanceof HTMLElement && section.contains(active)
       ? active.getAttribute("aria-label") ?? active.textContent : null;
-    const points = this.routes.points(object);
+    const streets = this.routes.streetMode(object);
+    const points = this.routes.controls(object);
+    const min = streets ? 2 : spec.min;
     const editing = this.routes.editing === object.id;
     const hint = spec.kind === "stations"
       ? "Буудлуудыг газрын зураг дээр чирж зөөнө. Газрын зураг дээр дарахад шинэ буудал нэмэгдэнэ. 3 ба түүнээс дээш буудал тойрог болж трамвай ажиллана."
       : spec.kind === "flight"
         ? "Цэгүүдийг чирж нислэгийн замыг өөрчилнө. Газрын зураг дээр дарахад дамжих цэг нэмэгдэнэ. ◎ — хөлөг зогсож хөвөөд скан хийх төгсгөлийн цэг."
-        : "Цэгүүдийг чирж роботын алхах тойргийг өөрчилнө. Газрын зураг дээр дарахад шинэ цэг нэмэгдэнэ.";
+        : streets
+          ? "Хэдхэн цэг тавихад хангалттай: робот тэдгээрийн хооронд гудамжаар хамгийн дөт замаар явж, эхний цэг рүүгээ буцна. Цэгийг хотын аль ч хэсэгт чирж болно (холын цэгт газрын зургийг жижигрүүлээд чирнэ). Газрын зураг дээр дарахад шинэ цэг нэмэгдэнэ."
+          : "Цэгүүдийг чирж роботын алхах тойргийг өөрчилнө. Газрын зураг дээр дарахад шинэ цэг нэмэгдэнэ.";
     section.replaceChildren(...([
       h("h3", { class: "section-title", id: "route-title", text: "Маршрут" }),
       h("div", { class: "route-actions" },
@@ -170,15 +180,24 @@ export class Inspector {
           on: { click: () => this.routes.toggle(object.id) },
         }),
         h("button", {
-          class: "btn btn-ghost", type: "button", text: "Анхны маршрут", disabled: !object.module?.route,
+          class: "btn btn-ghost", type: "button", text: "Анхны маршрут", disabled: !object.module?.route && !object.module?.waypoints,
           on: { click: () => this.routes.reset(object) },
         }),
       ),
+      spec.kind === "loop" && h("label", { class: "check-row", attrs: { for: "f-streets" } },
+        h("input", { type: "checkbox", id: "f-streets", attrs: { name: "streets" }, checked: streets,
+          on: { change: (e) => this.routes.setStreets(object, (e.target as HTMLInputElement).checked) } }),
+        h("span", { text: "Гудамжаар явах — байшин, мод дундуур гарахгүй" })),
+      spec.kind === "flight" && h("label", { class: "check-row", attrs: { for: "f-above" } },
+        h("input", { type: "checkbox", id: "f-above", attrs: { name: "above-buildings" }, checked: this.routes.liftMode(object),
+          on: { change: (e) => this.routes.setAboveBuildings(object, (e.target as HTMLInputElement).checked) } }),
+        h("span", { text: "Барилгын дээгүүр нисэх — байшин нэвтлэхгүй" })),
+      this.routes.busy && h("p", { class: "field-note", attrs: { role: "status" }, text: spec.kind === "flight" ? "Барилгын өндрийг шалгаж байна…" : "Гудамжаар зам тооцоолж байна…" }),
       editing && h("p", { class: "field-note", text: hint }),
       !points
         ? h("p", { class: "field-note", text: "Маршрут ачаалж байна…" })
         : h("ol", { class: "route-list" }, ...points.map((p, i) => h("li", { class: "route-row" },
-          h("span", { class: "route-label", text: spec.pointLabel(i, points.length) }),
+          h("span", { class: "route-label", text: streets ? (i === 0 ? "Эхлэх цэг" : `Дайрах цэг ${i}`) : spec.pointLabel(i, points.length) }),
           spec.heights && h("label", { class: "visually-hidden", attrs: { for: `route-h-${i}` }, text: `${spec.pointLabel(i, points.length)}: өндөр (м)` }),
           spec.heights && h("input", {
             class: "field-input num route-height", id: `route-h-${i}`, type: "number", step: "1", value: String(p[1]),
@@ -189,11 +208,11 @@ export class Inspector {
           h("button", {
             class: "icon-btn icon-btn-small danger", type: "button",
             attrs: { "aria-label": `${spec.pointLabel(i, points.length)}-ийг устгах`, title: "Цэг устгах" },
-            disabled: points.length <= spec.min,
+            disabled: points.length <= min,
             on: { click: () => this.routes.removePoint(object, i) },
           }, icon("trash")),
         ))),
-      points && points.length <= spec.min && h("p", { class: "field-note", text: spec.tooFew }),
+      points && points.length <= min && !streets && h("p", { class: "field-note", text: spec.tooFew }),
     ].filter(Boolean) as Node[]));
     if (focusKey) {
       const again = [...section.querySelectorAll<HTMLElement>("button")]
@@ -251,6 +270,27 @@ export class Inspector {
       h("label", { class: "check-row", attrs: { for: "f-locked" } }, this.lockInput2,
         h("span", { text: "Түгжих — газрын зургийн нэг хэсэг болгох" })),
       this.lockNote);
+  }
+
+  /** Schedule: on/off and daily hours (Ulaanbaatar time) when the object is in the city. */
+  private scheduleSection(): HTMLElement {
+    const commitSchedule = () => {
+      const next: Schedule = { on: !!this.scheduleOn?.checked, from: this.scheduleFrom?.value || undefined, to: this.scheduleTo?.value || undefined };
+      this.commit({ schedule: next });
+    };
+    this.scheduleOn = h("input", { type: "checkbox", id: "f-sched-on", attrs: { name: "schedule-on" }, on: { change: commitSchedule } });
+    const time = (id: string) => h("input", { class: "field-input", type: "time", id, attrs: { name: id, step: 300 }, on: { change: commitSchedule } });
+    this.scheduleFrom = time("f-sched-from");
+    this.scheduleTo = time("f-sched-to");
+    this.scheduleNote = h("p", { class: "field-note", attrs: { role: "status" } });
+    return h("section", { class: "panel-section", attrs: { "aria-labelledby": "sched-title" } },
+      h("h3", { class: "section-title", id: "sched-title", text: "Хуваарь" }),
+      h("label", { class: "check-row", attrs: { for: "f-sched-on" } }, this.scheduleOn, h("span", { text: "Асаалттай — хотод харагдана" })),
+      h("div", { class: "field-grid" },
+        h("div", { class: "field" }, h("label", { class: "field-label", attrs: { for: "f-sched-from" }, text: "Эхлэх цаг" }), this.scheduleFrom),
+        h("div", { class: "field" }, h("label", { class: "field-label", attrs: { for: "f-sched-to" }, text: "Дуусах цаг" }), this.scheduleTo)),
+      this.scheduleNote,
+      h("p", { class: "field-note", text: "Цаг хоёуланг нь хоосон үлдээвэл бүтэн өдөр. Дуусах цаг эхлэхээс өмнө бол шөнө дундыг давна (22:00–02:00). Улаанбаатарын цагаар." }));
   }
 
   /** "Put it where the old building stood": fits the object to a hidden NUDEL building's footprint. */
@@ -424,6 +464,14 @@ export class Inspector {
     const visible = this.inputs.get("visible");
     if (visible) visible.checked = object.visible;
     this.renderFit(object);
+    const sched = object.schedule;
+    const typing = (el?: HTMLElement) => !!el && document.activeElement === el;
+    if (this.scheduleOn) this.scheduleOn.checked = sched ? sched.on : true;
+    if (this.scheduleFrom && !typing(this.scheduleFrom)) this.scheduleFrom.value = sched?.from ?? "";
+    if (this.scheduleTo && !typing(this.scheduleTo)) this.scheduleTo.value = sched?.to ?? "";
+    if (this.scheduleFrom) this.scheduleFrom.disabled = sched ? !sched.on : false;
+    if (this.scheduleTo) this.scheduleTo.disabled = sched ? !sched.on : false;
+    if (this.scheduleNote) this.scheduleNote.textContent = describeSchedule(sched);
     const locked = !!object.locked;
     if (this.lockInput2) this.lockInput2.checked = locked;
     if (this.lockNote) this.lockNote.textContent = locked

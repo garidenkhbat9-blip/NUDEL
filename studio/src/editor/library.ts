@@ -1,3 +1,4 @@
+import { describeSchedule } from "../world/objects/schedule";
 import { CATEGORIES, CATEGORY_LABEL, checkModelFile, displayName, weightWarnings, type AssetMeta, type Category } from "../world/objects/model";
 import { explainLoadError, parseModel, renderThumbnail, sha256, type ModelCache } from "../world/objects/asset-loader";
 import type { EditorState } from "../world/objects/editor-state";
@@ -234,6 +235,7 @@ export class Library {
         h("span", { class: "object-name", text: o.name }),
         !o.visible && h("span", { class: "object-hidden", attrs: { title: "Нуусан" } }, icon("eyeOff"), h("span", { class: "visually-hidden", text: "Нуусан" })),
         o.locked && h("span", { class: "object-hidden", attrs: { title: "Түгжээтэй" } }, icon("lock"), h("span", { class: "visually-hidden", text: "Түгжээтэй" })),
+        o.schedule && h("span", { class: "object-hidden", attrs: { title: describeSchedule(o.schedule) } }, icon("clock"), h("span", { class: "visually-hidden", text: describeSchedule(o.schedule) })),
         ));
     }));
   }

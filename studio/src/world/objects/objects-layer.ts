@@ -4,6 +4,7 @@ import {
 } from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { CustomRenderMethodInput, Map as MlMap } from "maplibre-gl";
+import { isScheduledNow } from "./schedule";
 import { ModuleLayer, THEMES, localPosition, type LayerModule, type ModuleContext, type Theme } from "maplibre-landmarks";
 import type { Origin } from "maplibre-landmarks";
 import { instantiate, type ModelCache } from "./asset-loader";
@@ -187,7 +188,8 @@ class ObjectsModule implements LayerModule {
       node.holder.rotation.set(o.pitch * DEG, -o.heading * DEG, o.roll * DEG, "YXZ");
       const st = o.stretch ?? [1, 1, 1];
       node.holder.scale.set(o.scale * st[0], o.scale * st[1], o.scale * st[2]);
-      node.holder.visible = o.visible && !!node.size;
+      // Outside its hours (or switched off) it leaves the city; the selected one stays to be edited.
+      node.holder.visible = o.visible && !!node.size && (isScheduledNow(o.schedule) || o.id === this.selectedId);
       this.placeShadow(node, x, z);
       this.applyModuleSettings(node);
     }
@@ -200,7 +202,7 @@ class ObjectsModule implements LayerModule {
    */
   private placeShadow(node: Node, x: number, z: number): void {
     const o = node.object;
-    const show = o.visible && !!node.size && !node.runtime?.hit && o.altitude < 1;
+    const show = node.holder.visible && !node.runtime?.hit && o.altitude < 1;
     if (!show) { if (node.shadow) node.shadow.visible = false; return; }
     const [w, h, d] = placedSize(node.size!, o);
     const sun = THEMES[this.theme]?.sunDir ?? [-0.5, 1, 0.5];

@@ -27,12 +27,22 @@ export interface AssetMeta {
 }
 
 /** Settings of a built-in NUDEL module placement (see world/modules/registry.ts). */
+import type { Schedule } from "./schedule";
+
 export interface ModulePlacementSettings {
   atmosphere: "auto" | "night" | "golden" | "day";
   preset?: number;
   speed?: number;
   /** Custom route in metres from the object's position, before its rotation/scale: [x east, y up, z south]. */
   route?: [number, number, number][];
+  /**
+   * Walking modules: follow the city's streets (default on). Then `waypoints` are the admin's few
+   * points and `route` is the street path through them, worked out by the Studio.
+   */
+  streets?: boolean;
+  waypoints?: [number, number, number][];
+  /** Flying modules: lift the route above the buildings under it (default on). */
+  aboveBuildings?: boolean;
 }
 
 /** One placement of an asset on the map. Deleting it never deletes the asset. */
@@ -59,6 +69,8 @@ export interface PlacedObject {
    * the map; it stays selectable from the Objects list to unlock it.
    */
   locked?: boolean;
+  /** When it is in the city (on/off, daily hours). Absent: always. */
+  schedule?: Schedule;
   /** Present only for built-in NUDEL modules. */
   module?: ModulePlacementSettings;
 }

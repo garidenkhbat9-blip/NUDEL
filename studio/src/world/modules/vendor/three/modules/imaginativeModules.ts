@@ -15,6 +15,8 @@ const _tan = new THREE.Vector3();
 const _right = new THREE.Vector3();
 const _localFoot = new THREE.Vector3();
 const _footWorldLeft = new THREE.Vector3();
+/** Studio: a point of the module's own space in world space (the module may sit anywhere on the map). */
+const _lookWorld = new THREE.Vector3();
 const _footWorldRight = new THREE.Vector3();
 const _tmpStart = new THREE.Vector3();
 const _tmpEnd = new THREE.Vector3();
@@ -1030,8 +1032,12 @@ export function createWalkingMecha(
     }
   }
 
-  // Footstep station planner along the patrol curve (N_STEPS = 10 -> huge ~9.2u colossal stride!)
-  const N_STEPS = 10;
+  // Footstep station planner along the patrol curve.
+  // Studio: the number of steps follows the route's length, so every stride stays about
+  // MECHA_STRIDE long however long the route is drawn (a fixed 10 steps made giant leaps on a
+  // long route). Even, so left and right feet still alternate around the loop.
+  const MECHA_STRIDE = 5;
+  const N_STEPS = Math.max(10, 2 * Math.round(patrolCurve.getLength() / (2 * MECHA_STRIDE)));
   function getStepStation(stepIdx: number, side: -1 | 1, out: THREE.Vector3) {
     const u = (((stepIdx % N_STEPS) + N_STEPS) % N_STEPS) / N_STEPS;
     patrolCurve.getPointAt(u, out);
@@ -1054,6 +1060,8 @@ export function createWalkingMecha(
     swayX: number,
   ) {
     _localFoot.copy(footWorldPos);
+    // Foot stations are in the module's own space (like mechaRoot.position): to world first.
+    if (mechaRoot.parent) _localFoot.applyMatrix4(mechaRoot.parent.matrixWorld);
     mechaRoot.worldToLocal(_localFoot);
 
     const hipLocalX = side * hipHalfWidth + swayX;
@@ -1910,7 +1918,10 @@ export function createAlienUfo(isSoftwareGl: boolean, route = DEFAULT_UFO_ROUTE)
         approachCurve.getPointAt(Math.min(1, easeU + 0.02), _vecB);
 
         ufoRoot.position.copy(_vecA);
-        ufoRoot.lookAt(_vecB);
+        // lookAt takes a world point; _vecB is in the module's own space.
+        _lookWorld.copy(_vecB);
+        if (ufoRoot.parent) _lookWorld.applyMatrix4(ufoRoot.parent.matrixWorld);
+        ufoRoot.lookAt(_lookWorld);
         const levelBlend = THREE.MathUtils.smoothstep(rawU, 0.58, 0.98);
         ufoRoot.quaternion.slerp(_ufoLevelQuat, levelBlend);
 

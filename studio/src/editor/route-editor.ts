@@ -3,6 +3,7 @@ import type { EditorState } from "../world/objects/editor-state";
 import { insertionIndex, lngLatToLocal, localToLngLat, type PlacedObject } from "../world/objects/model";
 import { defaultModuleSettings, moduleById, type RoutePoint, type RouteSpec } from "../world/modules/registry";
 import type { Toasts } from "./feedback";
+import { buildGraph, liftAboveBuildings, loadBuildings, loadRoads, routeAlongStreets, type LngLat } from "../world/streets";
 
 const SOURCE = "studio-route";
 
@@ -44,6 +45,119 @@ export class RouteEditor {
   get editing(): string | null { return this.editingId; }
   spec(o: PlacedObject): RouteSpec | undefined { return moduleById(o.assetId)?.route; }
 
+  /** Walking modules follow the streets unless the admin turned it off. */
+  streetMode(o: PlacedObject): boolean {
+    return this.spec(o)?.kind === "loop" && o.module?.streets !== false;
+  }
+
+  /** The points the admin edits: their own few points on streets, otherwise the route itself. */
+  controls(o: PlacedObject): RoutePoint[] | undefined {
+    const points = this.points(o);
+    if (!this.streetMode(o)) return points;
+    if (o.module?.waypoints?.length) return o.module.waypoints;
+    // Streets, not yet edited: start from one point at the robot; each point added on the map
+    // becomes a stop the robot walks to (and back from) along the streets.
+    if (!points?.length) return points;
+    const n = points.length;
+    return [[round(points.reduce((s, p) => s + p[0], 0) / n), 0, round(points.reduce((s, p) => s + p[2], 0) / n)]];
+  }
+
+  /** Sets the admin's points: on streets the route between them is worked out first. */
+  setControls(o: PlacedObject, points: RoutePoint[]): void {
+    if (this.streetMode(o)) void this.routeStreets(o, points);
+    else if (this.liftMode(o)) void this.liftFlight(o, points);
+    else this.setPoints(o, points);
+  }
+
+  /** Flying modules keep above the buildings under their route unless the admin turned it off. */
+  liftMode(o: PlacedObject): boolean {
+    return this.spec(o)?.kind === "flight" && o.module?.aboveBuildings !== false;
+  }
+
+  /** Turns "fly above buildings" on (and lifts the route now) or off. */
+  setAboveBuildings(o: PlacedObject, on: boolean): void {
+    const settings = o.module ?? defaultModuleSettings(moduleById(o.assetId)!);
+    this.state.update(o.id, { module: { ...settings, aboveBuildings: on } });
+    const now = this.state.find(o.id);
+    const points = now && this.points(now);
+    if (on && now && points) void this.liftFlight(now, points);
+  }
+
+  /** Raises the flight points over the tallest building under each leg, then stores the route. */
+  private async liftFlight(o: PlacedObject, points: RoutePoint[]): Promise<void> {
+    const template = (this.map?.getSource("openmaptiles") as unknown as { tiles?: string[] } | undefined)?.tiles?.[0];
+    this.setPoints(o, points); // show the change at once; heights follow when the buildings are read
+    if (!template) return;
+    const run = ++this.routing;
+    this.busy = true;
+    this.listeners.forEach((l) => l());
+    try {
+      const flight = points.map(([x, y, z]) => { const p = localToLngLat(o, x, z); return { at: [p.lng, p.lat] as LngLat, height: y }; });
+      const heights = liftAboveBuildings(flight, await loadBuildings(template, flight.map((f) => f.at)));
+      if (run !== this.routing) return;
+      const raised = heights.filter((h, i) => h > points[i][1]).length;
+      if (!raised) return;
+      const current = this.state.find(o.id);
+      if (!current) return;
+      this.state.update(o.id, { module: { ...(current.module ?? defaultModuleSettings(moduleById(o.assetId)!)),
+        route: points.map(([x, , z], i) => [round(x), heights[i], round(z)] as RoutePoint) } });
+      this.toasts.show(`Барилгын дээгүүр нисэхээр ${raised} цэгийн өндрийг өсгөлөө.`);
+    } catch {
+      /* heights stay as set */
+    } finally {
+      if (run === this.routing) { this.busy = false; this.listeners.forEach((l) => l()); }
+    }
+  }
+
+  /** Turns street following on or off. Off: the route runs straight between the admin's points. */
+  setStreets(o: PlacedObject, on: boolean): void {
+    const settings = o.module ?? defaultModuleSettings(moduleById(o.assetId)!);
+    if (on) {
+      const points = this.controls(o);
+      this.state.update(o.id, { module: { ...settings, streets: true } });
+      const now = this.state.find(o.id);
+      if (now && points) void this.routeStreets(now, points);
+    } else {
+      const { waypoints, ...rest } = settings;
+      this.state.update(o.id, { module: { ...rest, streets: false, ...(waypoints ? { route: waypoints } : {}) } });
+    }
+  }
+
+  private routing = 0;
+  /** Works out the street path through the points and stores both in one undo step. */
+  private async routeStreets(o: PlacedObject, points: RoutePoint[]): Promise<void> {
+    const map = this.map;
+    const template = (map?.getSource("openmaptiles") as unknown as { tiles?: string[] } | undefined)?.tiles?.[0];
+    const settings = o.module ?? defaultModuleSettings(moduleById(o.assetId)!);
+    const waypoints = points.map(([x, y, z]) => [round(x), round(y), round(z)] as RoutePoint);
+    const straight = () => this.state.update(o.id, { module: { ...settings, waypoints, route: waypoints } });
+    if (!template) { straight(); return; }
+    const run = ++this.routing;
+    this.busy = true;
+    this.listeners.forEach((l) => l());
+    try {
+      const ll = waypoints.map(([x, , z]) => { const p = localToLngLat(o, x, z); return [p.lng, p.lat] as LngLat; });
+      const graph = buildGraph(await loadRoads(template, ll));
+      if (run !== this.routing) return; // a newer edit took over
+      const path = routeAlongStreets(graph, ll, true);
+      const current = this.state.find(o.id) ?? o;
+      const base = current.module ?? settings;
+      if (!path || path.length < 3) {
+        this.toasts.show("Зарим цэгийн хооронд гудамж олдсонгүй: тэр хэсэгт шулуун явна. Цэгээ зам руу ойртуулна уу.", { tone: "error" });
+        this.state.update(o.id, { module: { ...base, waypoints, route: waypoints } });
+        return;
+      }
+      const route = path.map(([lng, lat]) => { const [x, z] = lngLatToLocal(current, lng, lat); return [round(x), 0, round(z)] as RoutePoint; });
+      this.state.update(o.id, { module: { ...base, streets: true, waypoints, route } });
+    } catch {
+      straight();
+    } finally {
+      if (run === this.routing) { this.busy = false; this.listeners.forEach((l) => l()); }
+    }
+  }
+  /** True while a street route is being worked out. */
+  busy = false;
+
   /** The object's route (custom, or the module's original), or undefined while the original loads. */
   points(o: PlacedObject): RoutePoint[] | undefined {
     if (o.module?.route) return o.module.route;
@@ -76,9 +190,9 @@ export class RouteEditor {
   toggle(id: string): void { if (this.editingId === id) this.stop(); else this.start(id); }
 
   reset(o: PlacedObject): void {
-    if (!o.module?.route) return;
-    const { route: _old, ...rest } = o.module;
-    void _old;
+    if (!o.module?.route && !o.module?.waypoints) return;
+    const { route: _old, waypoints: _w, ...rest } = o.module;
+    void _old; void _w;
     this.state.update(o.id, { module: rest });
   }
 
@@ -88,22 +202,23 @@ export class RouteEditor {
   }
 
   setHeight(o: PlacedObject, index: number, height: number): void {
-    const pts = this.points(o);
+    const pts = this.controls(o);
     if (!pts || !Number.isFinite(height)) return;
-    this.setPoints(o, pts.map((p, i) => (i === index ? [p[0], Math.max(0, height), p[2]] : p)));
+    this.setControls(o, pts.map((p, i) => (i === index ? [p[0], Math.max(0, height), p[2]] : p)));
   }
 
   removePoint(o: PlacedObject, index: number): void {
     const spec = this.spec(o);
-    const pts = this.points(o);
+    const pts = this.controls(o);
     if (!spec || !pts) return;
-    if (pts.length <= spec.min) { this.toasts.show(spec.tooFew, { tone: "error" }); return; }
-    this.setPoints(o, pts.filter((_, i) => i !== index));
+    const min = this.streetMode(o) ? 2 : spec.min;
+    if (pts.length <= min) { this.toasts.show(spec.tooFew, { tone: "error" }); return; }
+    this.setControls(o, pts.filter((_, i) => i !== index));
   }
 
   private addPoint(o: PlacedObject, lng: number, lat: number): void {
     const spec = this.spec(o);
-    const pts = this.points(o);
+    const pts = this.controls(o);
     if (!spec || !pts) return;
     const [x, z] = lngLatToLocal(o, lng, lat);
     const closed = spec.kind !== "flight";
@@ -114,7 +229,7 @@ export class RouteEditor {
     const y = spec.heights ? round((before[1] + after[1]) / 2) : 0;
     const next = [...pts];
     next.splice(at, 0, [x, y, z]);
-    this.setPoints(o, next);
+    this.setControls(o, next);
   }
 
   /** Redraws the route line for the selected route module and the draggable points while editing. */
@@ -146,7 +261,7 @@ export class RouteEditor {
     } catch {
       map.once("styledata", () => this.draw());
     }
-    this.drawMarkers(o, spec, pts);
+    this.drawMarkers(o, spec, o && spec ? this.controls(o) : undefined);
   }
 
   private drawMarkers(o: PlacedObject | undefined, spec: RouteSpec | undefined, pts: RoutePoint[] | undefined): void {
@@ -165,11 +280,11 @@ export class RouteEditor {
         marker.on("dragend", () => {
           const index = this.markers.indexOf(marker!);
           const current = this.state.selected;
-          const now = current && this.points(current);
+          const now = current && this.controls(current);
           if (!current || !now || index < 0) return;
           const ll = marker!.getLngLat();
           const [nx, nz] = lngLatToLocal(current, ll.lng, ll.lat);
-          this.setPoints(current, now.map((p, k) => (k === index ? [nx, p[1], nz] : p)));
+          this.setControls(current, now.map((p, k) => (k === index ? [nx, p[1], nz] : p)));
         });
         el.addEventListener("click", (e) => e.stopPropagation());
         el.addEventListener("keydown", (e) => {

@@ -22,6 +22,10 @@ export interface ModuleSettings {
   preset?: number;
   /** Traffic / mecha speed multiplier where the module offers one. */
   speed?: number;
+  /** See ModulePlacementSettings: street following, the admin's points, flying above buildings. */
+  streets?: boolean;
+  waypoints?: RoutePoint[];
+  aboveBuildings?: boolean;
 }
 
 export interface ModuleCreateContext { maxAnisotropy: number; settings: ModuleSettings }

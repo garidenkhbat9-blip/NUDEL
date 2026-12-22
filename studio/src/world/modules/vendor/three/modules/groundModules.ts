@@ -19,6 +19,8 @@ import type { SceneModuleInstance } from '../../types/modules';
 
 const _vecA = new THREE.Vector3();
 const _vecB = new THREE.Vector3();
+/** Studio: a point of the module's own space in world space (the module may sit anywhere on the map). */
+const _lookWorld = new THREE.Vector3();
 const _dummy = new THREE.Object3D();
 const _color = new THREE.Color();
 
@@ -1963,7 +1965,10 @@ export function createGlowingDeerTrail(): SceneModuleInstance {
 
         d.root.position.set(_vecA.x, _vecA.y + jumpOffsetY, _vecA.z);
         _vecB.y = d.root.position.y;
-        d.root.lookAt(_vecB);
+        // lookAt takes a world point; _vecB is in the module's own space.
+        _lookWorld.copy(_vecB);
+        if (d.root.parent) _lookWorld.applyMatrix4(d.root.parent.matrixWorld);
+        d.root.lookAt(_lookWorld);
 
         // Smoothly damp neck, head, ears & tail postures
         d.bodyPivot.rotation.x = THREE.MathUtils.damp(d.bodyPivot.rotation.x, targetBodyPitch, 7, dt);
