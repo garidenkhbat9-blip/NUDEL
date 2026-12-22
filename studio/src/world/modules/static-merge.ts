@@ -25,7 +25,7 @@ const chainVisible = (o: Object3D, root: Object3D) => {
 };
 const versionsOf = (g: BufferGeometry) => Object.values(g.attributes).map((a) => ("version" in a ? (a as { version: number }).version : 0));
 
-export function mergeStaticMeshes(root: Object3D, run: (seconds: number) => void, sampleSeconds = 24): MergeResult {
+export function mergeStaticMeshes(root: Object3D, run: (seconds: number) => void, sampleSeconds = 8): MergeResult {
   root.updateMatrixWorld(true);
   const watches: Watch[] = [];
   root.traverse((o) => {

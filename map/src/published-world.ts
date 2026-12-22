@@ -16,6 +16,15 @@ const WAIT_MS = 2500;
 type Mask = { id?: number; polygon: [number, number][][] };
 type MaskTile = (data: ArrayBuffer, z: number, x: number, y: number, masks: readonly Mask[]) => ArrayBuffer;
 
+/** Whether tile z/x/y (with a small margin) covers any of the boxes. */
+function overHidden(z: number, x: number, y: number, boxes: [number, number, number, number][]) {
+  const n = 2 ** z, margin = 0.1;
+  const lng = (t: number) => t / n * 360 - 180;
+  const lat = (t: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * t / n))) * 180 / Math.PI;
+  const west = lng(x - margin), east = lng(x + 1 + margin), north = lat(y - margin), south = lat(y + 1 + margin);
+  return boxes.some(([w, s, e, nn]) => w <= east && e >= west && s <= north && nn >= south);
+}
+
 export function installPublishedWorld(map: Map) {
   const base = `${import.meta.env.BASE_URL}world/`;
   // Without a published world the site answers with its index page: not JSON, so null.
@@ -26,6 +35,8 @@ export function installPublishedWorld(map: Map) {
 
   let mode: "waiting" | "masked" | "direct" = "waiting";
   let masks: Mask[] = [];
+  /** Lng/lat boxes of the hidden buildings: only tiles over one of them are cut. */
+  let boxes: [number, number, number, number][] = [];
   let maskTile: MaskTile | undefined;
   const masking = settled.then(async world => {
     if (!world) { mode = "direct"; return; }
@@ -33,6 +44,10 @@ export function installPublishedWorld(map: Map) {
     const parsed = readPublishedWorld(world);
     masks = parsed ? masksOf(parsed) : [];
     if (!masks.length) { mode = "direct"; return; }
+    boxes = masks.map(({ polygon }) => {
+      const xs = polygon[0].map(p => p[0]), ys = polygon[0].map(p => p[1]);
+      return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    });
     maskTile = (await import("@nudel/studio/world/tile-mask")).maskTile;
     mode = "masked";
   }).catch(() => { mode = "direct"; masks = []; });
@@ -45,10 +60,15 @@ export function installPublishedWorld(map: Map) {
     const tile = real.match(/\/(\d+)\/(\d+)\/(\d+)\.pbf/);
     return { data: maskTile && masks.length && tile ? maskTile(data, +tile[1], +tile[2], +tile[3], masks) : data };
   });
-  map.setTransformRequest((url, resourceType) =>
-    mode !== "direct" && resourceType === "Tile" && url.startsWith(TILE_HOST) && /\.pbf(\?|$)/.test(url)
-      ? { url: `${PROTOCOL}://${url.slice("https://".length)}` }
-      : undefined);
+  // Every other tile loads directly in MapLibre's worker, as without a published world: the cut
+  // runs on the page's own thread, so only the few tiles over a hidden building go through it.
+  map.setTransformRequest((url, resourceType) => {
+    if (mode === "direct" || resourceType !== "Tile" || !url.startsWith(TILE_HOST)) return undefined;
+    const tile = url.match(/\/(\d+)\/(\d+)\/(\d+)\.pbf(\?|$)/);
+    if (!tile) return undefined;
+    if (mode === "masked" && !overHidden(+tile[1], +tile[2], +tile[3], boxes)) return undefined;
+    return { url: `${PROTOCOL}://${url.slice("https://".length)}` };
+  });
 
   // The objects themselves: the Studio's own drawing code, loaded only for a published world.
   void settled.then(async world => {

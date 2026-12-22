@@ -15,6 +15,9 @@ function toTile([lng, lat]: [number, number], z: number, x: number, y: number) {
 
 function buildingTile(z: number, x: number, y: number): Buffer {
   const ring = SQUARE.map(p => toTile(p, z, x, y));
+  // Only the tiles the building is on carry it, as in real map data.
+  const inside = ring.some(p => p.x > -64 && p.x < 4160 && p.y > -64 && p.y < 4160);
+  if (!inside) return Buffer.from(fromVectorTileJs({ layers: {} } as never));
   const feature = { id: 7, type: 3, properties: { render_height: 40, render_min_height: 0 }, loadGeometry: () => [ring] };
   const layer = { name: 'building', version: 2, extent: 4096, length: 1, feature: () => feature };
   return Buffer.from(fromVectorTileJs({ layers: { building: layer } } as never));

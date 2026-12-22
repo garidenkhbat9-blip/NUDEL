@@ -139,7 +139,10 @@ export const map = new Map({
     compact: true,
     customAttribution: '<a href="https://maplibre.org/" target="_blank" rel="noopener">MapLibre</a>',
   },
-  canvasContextAttributes: { antialias: true },
+  // Phones have 3x screens: drawing every one of those pixels (9x the work) with multisampling
+  // on top made zooming stutter. Up to 2x looks the same there, and dense screens need no MSAA.
+  pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+  canvasContextAttributes: { antialias: (window.devicePixelRatio || 1) < 2 },
 });
 // The world published from NUDEL World Studio: set up before any building tile is requested.
 installPublishedWorld(map);
