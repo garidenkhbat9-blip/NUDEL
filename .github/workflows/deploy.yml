@@ -35,6 +35,7 @@ jobs:
           filters: |
             map:
               - "map/**"
+              - "studio/src/world/**"
               - ".github/workflows/deploy.yml"
             studio:
               - "map/**"
