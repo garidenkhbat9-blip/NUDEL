@@ -15,6 +15,7 @@ import { RouteEditor } from "./editor/route-editor";
 import { defaultModuleSettings, moduleById } from "./world/modules/registry";
 import type { AssetMeta } from "./world/objects/model";
 import { h } from "./editor/dom";
+import { installCurrentLocation } from "@nudel/map/current-location";
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -116,6 +117,7 @@ async function openStorage(): Promise<{ storage: WorldStorage; persistent: boole
 
 async function startEditor() {
   const toasts = new Toasts($("#toasts"));
+  installLocate(toasts);
   const { storage, persistent } = await openStorage();
   const state = new EditorState(await storage.loadDraft());
   const cache = new ModelCache((id) => storage.getAssetFile(id));
@@ -276,3 +278,22 @@ async function startEditor() {
 }
 
 void startEditor();
+
+/** The map app's own current-location pin, started from the Locate button (asks permission then). */
+function installLocate(toasts: Toasts) {
+  const COPY: Record<string, string> = {
+    "GPS accuracy is low": "Байршлын нарийвчлал хангалтгүй (50 м-ээс муу) тул pin гарахгүй. Компьютер ихэвчлэн Wi-Fi-аар ойролцоо тооцдог; утсан дээр GPS-ээр нарийн гарна.",
+    "Location unavailable": "Байршил олдоогүй байна. Браузерт байршлын зөвшөөрөл өгсөн эсэхээ шалгаад хэсэг хүлээнэ үү.",
+  };
+  let recenter: (() => void) | undefined;
+  let installedOn: unknown;
+  $("#locate").addEventListener("click", () => {
+    const map = world.current();
+    if (!map) return;
+    if (!("geolocation" in navigator)) { toasts.show("Энэ браузер байршил тодорхойлж чадахгүй.", { tone: "error" }); return; }
+    if (recenter && installedOn === map) { recenter(); return; }
+    installedOn = map;
+    toasts.show("Байршлыг тодорхойлж байна… Браузер зөвшөөрөл асуувал «Allow» дарна уу.");
+    recenter = installCurrentLocation(map, (message) => toasts.show(COPY[message] ?? message), { zoom: 16.5, pitch: 55, bearing: 0 });
+  });
+}
