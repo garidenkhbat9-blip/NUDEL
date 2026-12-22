@@ -53,7 +53,7 @@ export const RunnerCard = memo(function RunnerCard({ name, entry, outfitId, asse
           ? <Image source={{ uri }} contentFit="contain" recyclingKey={`${entry?.characterId}/${outfitId ?? ''}`} cachePolicy="memory-disk" style={styles.image} />
           : <Text style={styles.initial}>{name.slice(0, 1)}</Text>}
     </View>
-    <Text style={styles.name} numberOfLines={1}>{equipped ? 'Өмссөн' : name}</Text>
+    <Text style={styles.name} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{equipped ? 'Өмссөн' : name}</Text>
     {equipped && <View style={styles.check}><Icon name="check" size={12} color={palette.pearl} /></View>}
   </Pressable>;
 });
@@ -66,6 +66,6 @@ const styles = StyleSheet.create({
   image: { width: '100%', height: '100%' },
   mark: { fontSize: 26, color: palette.ink },
   initial: { fontFamily: type.textBold, fontSize: 24, color: palette.muted },
-  name: { fontFamily: type.textMedium, fontSize: 11, lineHeight: 14, color: palette.ink, textTransform: 'capitalize', maxWidth: '100%' },
+  name: { fontFamily: type.textMedium, fontSize: 11, lineHeight: 14, color: palette.ink, maxWidth: '100%' },
   check: { position: 'absolute', top: 6, right: 6, width: 18, height: 18, borderRadius: 9, backgroundColor: palette.ink, alignItems: 'center', justifyContent: 'center' },
 });

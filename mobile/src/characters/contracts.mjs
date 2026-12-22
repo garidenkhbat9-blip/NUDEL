@@ -1,4 +1,4 @@
-import { validateManifest, validateSelection, validateProceduralConfig, validateAssetRef } from '../../packages/runub-characters/src/catalog.mjs';
+import { validateManifest, validateSelection, validateVoxelConfig, validateAssetRef, VOXEL_PROFILE } from '../../packages/runub-characters/src/catalog.mjs';
 
 export const BRIDGE_VERSION = 1;
 export const RUNNER_STORAGE_KEY = 'nudel.equipped-runner.v1';
@@ -13,8 +13,8 @@ export function parseViewerCommand(raw, session) {
     const value = JSON.parse(raw);
     if (!record(value) || value.version !== BRIDGE_VERSION || value.session !== session || !sessionId(session) || !requestId(value.requestId)) return null;
     if (value.type === 'set') {
-      validateManifest(value.manifest); validateSelection(value.selection, value.manifest); validateProceduralConfig(value.config);
-      if (value.config.id !== value.selection.characterId || value.config.name !== value.manifest.name || value.manifest.engineProfile !== 'runub-procedural-v1') return null;
+      validateManifest(value.manifest); validateSelection(value.selection, value.manifest); validateVoxelConfig(value.config);
+      if (value.config.id !== value.selection.characterId || value.config.name !== value.manifest.name || value.manifest.engineProfile !== VOXEL_PROFILE) return null;
       return value;
     }
     if (value.type === 'activity' && typeof value.active === 'boolean' && typeof value.reducedMotion === 'boolean') return value;
@@ -29,7 +29,7 @@ export function parseViewerEvent(raw, session) {
   try {
     const value = JSON.parse(raw);
     if (!record(value) || value.version !== BRIDGE_VERSION || value.session !== session || !sessionId(session)) return null;
-    if (value.type === 'ready' && value.profile === 'runub-procedural-v1') return value;
+    if (value.type === 'ready' && value.profile === VOXEL_PROFILE) return value;
     if (value.type === 'applied' && requestId(value.requestId) && id(value.characterId) && id(value.outfitId) && Number.isFinite(value.durationMs)) return value;
     if (value.type === 'swipe' && [-1, 1].includes(value.direction)) return value;
     if (value.type === 'error' && typeof value.message === 'string' && value.message.length <= 200 && requestId(value.requestId)) return value;

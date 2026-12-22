@@ -25,7 +25,8 @@ function ViewerSession({ runner, animation, active, reducedMotion, onApplied, on
   const applyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const callbacks = useRef({ onApplied, onSwipe, onMetrics, runner });
   const [ready, setReady] = useState(false), [verified, setVerified] = useState<LoadedRunner | null>(null), [error, setError] = useState('');
-  const pending = !ready || !runner || verified !== runner;
+  // Only the first runner needs a cover; after that the old one stays on stage until the next is ready.
+  const waiting = !ready || !verified;
   useEffect(() => { callbacks.current = { onApplied, onSwipe, onMetrics, runner }; }, [onApplied, onSwipe, onMetrics, runner]);
   const send = useCallback((body: CommandBody) => {
     const requestId = ++sequence.current;
@@ -67,7 +68,7 @@ function ViewerSession({ runner, animation, active, reducedMotion, onApplied, on
   useEffect(() => () => { send({ type: 'dispose' }); callbacks.current.onApplied(null); }, [send]);
   return <View style={styles.frame}>
     <ViewerSurface html={html} sendRef={sendRef} onMessage={receive} onFailure={failure} />
-    {(pending || !runner) && !error && <View pointerEvents="none" style={styles.status}><ActivityIndicator color={palette.mint} /><Text style={styles.copy}>Дүрийг ачаалж байна…</Text></View>}
+    {waiting && !error && <View pointerEvents="none" style={styles.status}><ActivityIndicator color={palette.mint} /><Text style={styles.copy}>Дүрийг ачаалж байна…</Text></View>}
     {!!error && <View style={styles.status}><Text style={styles.copy}>{error}</Text><Action compact tone="mint" onPress={retry} icon={false}>Дахин оролдох</Action></View>}
   </View>;
 }

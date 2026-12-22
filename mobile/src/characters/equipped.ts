@@ -20,7 +20,9 @@ export async function publishEquipped(saved: SavedRunner) {
   const runner = await repo.restore(saved, entries);
   const entry = entries.find(item => item.characterId === saved.selection.characterId)!;
   let portrait: string | undefined;
-  try { portrait = await repo.thumbnail(entry); } catch { /* Keep a readable identity if its portrait is missing. */ }
+  // Outfits change the whole look, so the portrait shows the one being worn.
+  const images = require('../../assets/characters/outfits.json') as Record<string, string>;
+  try { portrait = images[`${entry.assetVersion}/${saved.selection.outfitId}`] ?? await repo.thumbnail(entry); } catch { /* Keep a readable identity if its portrait is missing. */ }
   if (current === generation) notify({ saved, portrait, name: runner.manifest.name });
 }
 function hydrate() {

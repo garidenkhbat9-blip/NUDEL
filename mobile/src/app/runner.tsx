@@ -23,7 +23,6 @@ const sections: { id: Section; label: string }[] = [
 ];
 const motions = [
   { id: 'idle', name: 'Зогсох', mark: '◈' },
-  { id: 'walk', name: 'Алхах', mark: '»' },
   { id: 'run', name: 'Гүйх', mark: '↗' },
   { id: 'celebrate', name: 'Баярлах', mark: '✦' },
 ];
@@ -120,7 +119,7 @@ export default function RunnerScreen() {
           <Pressable onPress={showroom.retry} accessibilityRole="button" style={styles.retry}><Text style={styles.retryText}>Дахин оролдох</Text></Pressable>
         </View>}
         {!showroom.loading && !showroom.error && !selected && <View style={styles.center}><Text style={styles.status}>Одоогоор дүр алга.</Text></View>}
-        {!!selected && <Text pointerEvents="none" style={styles.stageName} numberOfLines={1}>{manifest?.name ?? selected.name}</Text>}
+        {!!selected && <View pointerEvents="none" style={styles.stageName}><Text style={styles.stageNameText} numberOfLines={1}>{manifest?.name ?? selected.name}</Text></View>}
         {showroom.entries.length > 1 && <Pressable onPress={() => step(1)} accessibilityRole="button" accessibilityLabel="Дараагийн дүр"
           style={({ pressed }) => [styles.next, pressed && { opacity: 0.7 }]}>
           <Icon name="arrow" size={20} color={palette.pearl} />
@@ -168,7 +167,9 @@ const styles = StyleSheet.create({
 
   stage: { height: STAGE, borderRadius: 28, backgroundColor: palette.midnight, overflow: 'hidden' },
   shadow: { position: 'absolute', bottom: 30, alignSelf: 'center', width: 150, height: 28, borderRadius: 75, backgroundColor: palette.nightSurface, transform: [{ scaleY: 0.8 }] },
-  stageName: { position: 'absolute', top: 18, left: 20, right: 80, fontFamily: type.textBold, fontSize: 18, lineHeight: 24, color: palette.pearl, textTransform: 'capitalize' },
+  // The stage shows a bright map scene, so the name carries its own dark plate.
+  stageName: { position: 'absolute', top: 14, left: 14, maxWidth: '75%', paddingHorizontal: 12, paddingVertical: 5, borderRadius: 12, backgroundColor: palette.midnight },
+  stageNameText: { fontFamily: type.textBold, fontSize: 18, lineHeight: 24, color: palette.pearl },
   next: { position: 'absolute', right: 14, bottom: 14, width: 44, height: 44, borderRadius: 22, backgroundColor: palette.nightSurface, borderWidth: 1, borderColor: palette.nightLine, alignItems: 'center', justifyContent: 'center' },
   center: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 },
   status: { fontFamily: type.textMedium, fontSize: 13, lineHeight: 19, color: palette.pearl, textAlign: 'center' },

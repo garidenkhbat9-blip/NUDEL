@@ -1,5 +1,5 @@
 import { createCatalogClient } from '../../packages/runub-characters/src/catalog-client.mjs';
-import { createCatalogSelection, validateSelection, validateProceduralConfig } from '../../packages/runub-characters/src/catalog.mjs';
+import { createCatalogSelection, validateSelection, validateModelConfig, VOXEL_PROFILE } from '../../packages/runub-characters/src/catalog.mjs';
 
 export function createByteCache(limit = 2 * 1024 * 1024) {
   const values = new Map(); let size = 0;
@@ -17,7 +17,7 @@ export function createByteCache(limit = 2 * 1024 * 1024) {
 
 /** Inject a future trusted HTTP transport here, without changing the screen. */
 export function createShowroomRepository({ read, sha256, cache = createByteCache() }) {
-  const client = createCatalogClient({ read, sha256, cache, supportedProfiles: ['runub-procedural-v1'] });
+  const client = createCatalogClient({ read, sha256, cache, supportedProfiles: [VOXEL_PROFILE] });
   return {
     client,
     async discover() {
@@ -35,7 +35,7 @@ export function createShowroomRepository({ read, sha256, cache = createByteCache
       const manifest = await client.manifest(entry);
       const selection = createCatalogSelection(entry, manifest, outfitId);
       const { modelBytes } = await client.selection(selection);
-      const config = validateProceduralConfig(JSON.parse(new TextDecoder().decode(modelBytes)));
+      const config = validateModelConfig(JSON.parse(new TextDecoder().decode(modelBytes)), manifest.engineProfile);
       if (config.id !== entry.characterId || config.name !== entry.name) throw new Error('Runner configuration mismatch');
       return { manifest, selection, config };
     },

@@ -2,6 +2,8 @@
 export const CATALOG_SCHEMA_VERSION = 2;
 export const PROCEDURAL_PROFILE = 'runub-procedural-v1';
 export const GLB_PROFILE = 'gltf2-animation-v1';
+/** NUDEL's own voxel runners: the viewer owns their geometry, the catalog names one by ID and look. */
+export const VOXEL_PROFILE = 'nudel-voxel-v1';
 const id = value => typeof value === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(value);
 const digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -53,18 +55,19 @@ export function validatePage(page) {
 export function validateManifest(manifest) {
   requireValue(exact(manifest, ['schemaVersion', 'characterId', 'name', 'assetVersion', 'thumbnail', 'engineProfile', 'defaultOutfitId', 'outfits']) &&
     manifest.schemaVersion === 2 && id(manifest.characterId) && name(manifest.name) && digest(manifest.assetVersion) &&
-    [PROCEDURAL_PROFILE, GLB_PROFILE].includes(manifest.engineProfile) && id(manifest.defaultOutfitId) &&
+    [PROCEDURAL_PROFILE, GLB_PROFILE, VOXEL_PROFILE].includes(manifest.engineProfile) && id(manifest.defaultOutfitId) &&
     Array.isArray(manifest.outfits) && manifest.outfits.length > 0 && manifest.outfits.length <= 64, 'Unsupported character manifest');
   validateAssetRef(manifest.thumbnail, 'image/png');
+  const builtIn = manifest.engineProfile !== GLB_PROFILE;
   for (const outfit of manifest.outfits) {
     requireValue(exact(outfit, ['outfitId', 'name', 'model', 'animations'], ['staticPreview']) && id(outfit.outfitId) && name(outfit.name) &&
       Array.isArray(outfit.animations) && outfit.animations.length > 0 && outfit.animations.length <= 32, 'Invalid outfit');
-    validateAssetRef(outfit.model, manifest.engineProfile === PROCEDURAL_PROFILE ? 'application/json' : 'model/gltf-binary');
+    validateAssetRef(outfit.model, builtIn ? 'application/json' : 'model/gltf-binary');
     if (outfit.staticPreview) validateAssetRef(outfit.staticPreview, 'model/gltf-binary');
     for (const animation of outfit.animations) {
       requireValue(exact(animation, ['animationId', 'clip', 'loop']) && id(animation.animationId) && typeof animation.loop === 'boolean' &&
-        (manifest.engineProfile === PROCEDURAL_PROFILE ? animation.clip === null : name(animation.clip)), 'Invalid animation descriptor');
-      if (manifest.engineProfile === PROCEDURAL_PROFILE) requireValue(['idle', 'walk', 'run', 'celebrate'].includes(animation.animationId), 'Unsupported procedural animation');
+        (builtIn ? animation.clip === null : name(animation.clip)), 'Invalid animation descriptor');
+      if (builtIn) requireValue(['idle', 'walk', 'run', 'celebrate'].includes(animation.animationId), 'Unsupported procedural animation');
     }
     requireValue(unique(outfit.animations, 'animationId'), 'Duplicate animation ID');
     requireValue(outfit.animations.some(animation => animation.animationId === 'idle'), 'An idle animation is required');
@@ -108,4 +111,14 @@ export function validateProceduralConfig(config) {
     requireValue(Number.isFinite(config[key]) && config[key] >= .8 && config[key] <= max, `Invalid proportion: ${key}`);
   }
   return config;
+}
+
+export function validateVoxelConfig(config) {
+  requireValue(exact(config, ['id', 'name', 'look']) && id(config.id) && name(config.name) &&
+    Number.isSafeInteger(config.look) && config.look >= 0 && config.look < 64, 'Invalid voxel configuration');
+  return config;
+}
+/** The configuration format belongs to the manifest's engine profile. */
+export function validateModelConfig(config, engineProfile) {
+  return engineProfile === VOXEL_PROFILE ? validateVoxelConfig(config) : validateProceduralConfig(config);
 }

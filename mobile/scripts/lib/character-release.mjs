@@ -1,6 +1,6 @@
 // Local release planner only. There is deliberately no Cloudflare SDK or upload method.
 import { createHash } from 'node:crypto';
-import { PROCEDURAL_PROFILE, validateProceduralConfig, validateManifest, validatePage, validateCatalog, validateChannel } from '../../packages/runub-characters/src/catalog.mjs';
+import { PROCEDURAL_PROFILE, validateProceduralConfig, validateModelConfig, validateManifest, validatePage, validateCatalog, validateChannel } from '../../packages/runub-characters/src/catalog.mjs';
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const sorted = value => Array.isArray(value) ? value.map(sorted) : value && typeof value === 'object'
@@ -80,7 +80,7 @@ export function validateReleaseGraph({ objects, pointer }) {
         manifest.characterId !== entry.characterId || manifest.name !== entry.name ||
         manifest.thumbnail.sha256 !== entry.thumbnail.sha256) throw new Error('Inconsistent character release');
     for (const outfit of manifest.outfits) {
-      const config = validateProceduralConfig(json(outfit.model));
+      const config = validateModelConfig(json(outfit.model), manifest.engineProfile);
       if (config.id !== entry.characterId) throw new Error('Wrong character configuration');
       if (outfit.staticPreview) inspectStaticGlb(read(outfit.staticPreview));
     }

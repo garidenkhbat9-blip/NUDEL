@@ -20,12 +20,12 @@ test('unconnected and fixture wallets cannot produce a purchase confirmation',()
  assert.equal(purchaseReadiness({price:500,balance:500,connected:true,fixture:false}),'confirm');
  assert.equal(purchaseReadiness({price:1.5,balance:500,connected:true,fixture:false}),'unavailable');
 });
-test('outfit previews cover the exact 96 versioned catalog configurations',async()=>{
+test('outfit previews cover the exact 48 versioned catalog configurations',async()=>{
  const snapshot=JSON.parse(await fs.readFile(new URL('../../assets/characters/snapshot.json',import.meta.url)));
  const images=JSON.parse(await fs.readFile(new URL('../../assets/characters/outfits.json',import.meta.url)));
  const json=ref=>JSON.parse(snapshot.objects[ref.path].data);
  const entries=json(snapshot.pointer.catalog).pages.flatMap(ref=>json(ref).characters);
  const keys=entries.flatMap(entry=>json(entry.manifest).outfits.map(outfit=>`${entry.assetVersion}/${outfit.outfitId}`));
- assert.equal(keys.length,96);assert.deepEqual(Object.keys(images).sort(),keys.sort());
+ assert.equal(keys.length,48);assert.deepEqual(Object.keys(images).sort(),keys.sort());
  for(const uri of Object.values(images)){assert.ok(uri.startsWith('data:image/webp;base64,'));assert.ok(Buffer.from(uri.split(',')[1],'base64').length<8192);}
 });

@@ -4,40 +4,54 @@ import fs from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { createShowroomRepository, createByteCache, packagedTransport } from '../../src/characters/repository.mjs';
 import { parseSavedRunner, savedRunner, isEquipped, parseViewerCommand, parseViewerEvent } from '../../src/characters/contracts.mjs';
-import { presets } from '../../packages/runub-characters/src/characters.mjs';
-import { createCatalogCharacter } from '../../packages/runub-characters/src/catalog-renderer.mjs';
-import { prepareCharacterRelease } from '../../scripts/lib/character-release.mjs';
+import { CHARS } from '../../src/characters/viewer/voxel/roster.mjs';
+import { build, MATS } from '../../src/characters/viewer/voxel/engine.mjs';
 
 const snapshot = JSON.parse(await fs.readFile(new URL('../../assets/characters/snapshot.json', import.meta.url)));
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const repository = () => createShowroomRepository({ read: packagedTransport(snapshot), sha256 });
 
-test('packaged catalog discovers all originals and loads all 96 authentic configurations offline', async () => {
+test('packaged catalog names exactly the runners and looks the viewer can draw', async () => {
   const repo = repository(), { entries } = await repo.discover();
-  assert.deepEqual(entries.map(e => e.characterId).sort(), presets.map(p => p.id).sort());
-  assert.ok(!JSON.stringify(snapshot).includes('publishing-review-runner'));
+  assert.deepEqual(entries.map(e => e.characterId), CHARS.map(def => def.id));
   assert.equal(Object.keys(snapshot.objects).filter(key => key.endsWith('.glb')).length, 0);
-  for (const entry of entries) {
-    const loaded = await repo.load(entry), original = presets.find(p => p.id === entry.characterId);
-    assert.deepEqual(loaded.config, original);
-    for (const outfit of loaded.manifest.outfits) {
-      const value = await repo.load(entry, outfit.outfitId);
-      assert.deepEqual(value.config, { ...original, costume: outfit.outfitId });
-      const rig = createCatalogCharacter(value.manifest, value.selection, value.config);
-      for (const motion of ['idle','walk','run','celebrate']) rig.update(.016, motion);
-      rig.dispose();
+  for (const [index, entry] of entries.entries()) {
+    const def = CHARS[index], { manifest } = await repo.load(entry);
+    assert.equal(entry.name, def.name);
+    assert.deepEqual(manifest.outfits.map(outfit => outfit.name), def.looks.map(look => look.name));
+    for (const [look, outfit] of manifest.outfits.entries()) {
+      const { config } = await repo.load(entry, outfit.outfitId);
+      assert.deepEqual(config, { id: def.id, name: def.name, look });
+      assert.deepEqual(outfit.animations.map(animation => animation.animationId), ['idle', 'run', 'celebrate']);
     }
   }
 });
 
+test('every look builds and holds a finite pose through each motion', () => {
+  const materials = MATS();
+  for (const def of CHARS) for (const [look, style] of def.looks.entries()) {
+    const rig = build(def, style, materials);
+    assert.ok(rig.stats.tris > 200 && rig.stats.tris < 6500, `${def.id} ${rig.stats.tris}`);
+    for (const motion of ['idle', 'run', 'win']) for (let time = 0; time < 4; time += .13) {
+      rig.pose(def.moves[motion](time, look)); rig.root.updateMatrixWorld(true);
+      rig.root.traverse(node => assert.ok(node.matrixWorld.elements.every(Number.isFinite), `${def.id} ${motion} ${time}`));
+    }
+    rig.dispose();
+  }
+});
+
+test('every name on screen is Mongolian Cyrillic', () => {
+  for (const def of CHARS) for (const text of [def.name, ...def.looks.map(look => look.name)]) assert.match(text, /^[А-ЯӨҮЁа-яөүё0-9 -]+$/);
+});
+
 test('pinned saved identity restores only against compatible catalog data', async () => {
   const repo = repository(), { snapshot: current, entries } = await repo.discover();
-  const loaded = await repo.load(entries[0], 'armor');
+  const loaded = await repo.load(entries[0], 'look-2');
   const saved = savedRunner(current.catalog.releaseId, { ...loaded.selection, animationId: 'run' }, loaded.manifest);
   assert.equal(saved.selection.animationId, 'idle');
   assert.deepEqual(parseSavedRunner(JSON.stringify(saved)), saved);
   assert.ok(isEquipped(saved, (await repo.restore(saved, entries)).selection));
-  assert.equal(isEquipped(saved, { ...loaded.selection, outfitId: 'runner' }),false);
+  assert.equal(isEquipped(saved, { ...loaded.selection, outfitId: 'look-1' }),false);
   await assert.rejects(repo.restore(saved, []), /changed or left/);
   await assert.rejects(repo.restore({ ...saved, selection: { ...saved.selection, assetVersion: 'a'.repeat(64) } }, entries), /changed or left/);
   await assert.rejects(repo.restore({ ...saved, selection: { ...saved.selection, outfitId: 'missing' } }, entries));
@@ -77,13 +91,10 @@ test('corrupt, missing and oversized packaged content fails before rendering', a
   await assert.rejects(packagedTransport(snapshot)('channels/stable.json', { maxBytes: 1 }), /limit/);
 });
 
-test('new compatible catalog identities require no repository or renderer source changes', async () => {
-  const character = { ...presets[0], id: 'future-runner', name: 'Future Runner' };
-  const png = await fs.readFile(new URL(`../../dist/character-step1/portraits/${presets[0].id}.png`,import.meta.url));
-  const glb = await fs.readFile(new URL(`../../dist/character-step1/glb/${presets[0].id}.glb`,import.meta.url));
-  const release = prepareCharacterRelease({ characters: [character], costumes: ['runner'], thumbnails: new Map([[character.id,png]]), staticPreviews: new Map([[character.id,glb]]), releaseId: 'future-release', channel: 'stable' });
-  const repo = createShowroomRepository({ sha256, read: async path => path.startsWith('channels/') ? Buffer.from(JSON.stringify(release.pointer)) : release.objects.get(path).bytes });
-  const { entries } = await repo.discover(); assert.equal(entries[0].characterId,'future-runner');
-  const loaded = await repo.load(entries[0]); const rig = createCatalogCharacter(loaded.manifest,loaded.selection,loaded.config);
-  rig.update(.016,'run'); rig.dispose();
+test('a runner saved from the earlier roster is dropped, not swapped for someone else', async () => {
+  const repo = repository(), { snapshot: current, entries } = await repo.discover(), loaded = await repo.load(entries[0]);
+  const old = savedRunner(current.catalog.releaseId, loaded.selection, loaded.manifest);
+  old.selection = { ...old.selection, characterId: 'starlight', outfitId: 'hoodie' };
+  assert.ok(parseSavedRunner(JSON.stringify(old)));
+  await assert.rejects(repo.restore(old, entries), /changed or left/);
 });
