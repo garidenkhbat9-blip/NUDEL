@@ -4,7 +4,7 @@ import {
 } from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { CustomRenderMethodInput, Map as MlMap } from "maplibre-gl";
-import { isScheduledNow } from "./schedule";
+import { isScheduledNow, showPhase } from "./schedule";
 import { ModuleLayer, THEMES, localPosition, type LayerModule, type ModuleContext, type Theme } from "maplibre-landmarks";
 import type { Origin } from "maplibre-landmarks";
 import { instantiate, type ModelCache } from "./asset-loader";
@@ -46,6 +46,8 @@ interface Node {
   /** Ground shadow cast away from the sun, like the map's own buildings. */
   shadow?: Mesh;
   shadowKey?: string;
+  /** A show (the UFO) is playing its scheduled run now. */
+  showRunning?: boolean;
 }
 
 /** What, if changed, needs the module's scene rebuilt (its code reads these only at creation). */
@@ -171,8 +173,17 @@ class ObjectsModule implements LayerModule {
     let animating = false;
     for (const node of this.nodes.values()) {
       if (!node.runtime || !node.object.visible) continue;
-      node.runtime.update(dt, elapsed);
       animating = true;
+      const cycle = node.runtime.cycleSeconds;
+      if (cycle) {
+        // A show arrives at its start time, plays once from the beginning and leaves.
+        const phase = showPhase(node.object.schedule, cycle);
+        if (phase !== null && !node.showRunning) node.runtime.setPhaseTime?.(phase);
+        node.showRunning = phase !== null;
+        node.holder.visible = !!node.size && (phase !== null || node.object.id === this.selectedId);
+        if (!node.holder.visible) continue;
+      }
+      node.runtime.update(dt, elapsed);
     }
     if (!animating) this.lastFrame = 0;
     return animating;
@@ -189,7 +200,9 @@ class ObjectsModule implements LayerModule {
       const st = o.stretch ?? [1, 1, 1];
       node.holder.scale.set(o.scale * st[0], o.scale * st[1], o.scale * st[2]);
       // Outside its hours (or switched off) it leaves the city; the selected one stays to be edited.
-      node.holder.visible = o.visible && !!node.size && (isScheduledNow(o.schedule) || o.id === this.selectedId);
+      const cycle = node.runtime?.cycleSeconds;
+      const inCity = cycle ? showPhase(o.schedule, cycle) !== null : isScheduledNow(o.schedule);
+      node.holder.visible = o.visible && !!node.size && (inCity || o.id === this.selectedId);
       this.placeShadow(node, x, z);
       this.applyModuleSettings(node);
     }

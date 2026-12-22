@@ -1658,6 +1658,8 @@ export function createAlienUfo(isSoftwareGl: boolean, route = DEFAULT_UFO_ROUTE)
   const beamGroup = new THREE.Group();
   beamGroup.position.set(hoverPos.x, 0, hoverPos.z);
   beamGroup.visible = false;
+  // Studio: the beam reaches the ground from any hover height (it was made for 19.5 m).
+  beamGroup.scale.y = Math.max(0.3, hoverPos.y / 19.5);
   group.add(beamGroup);
 
   const beamUniforms = {
@@ -1976,29 +1978,51 @@ export function createAlienUfo(isSoftwareGl: boolean, route = DEFAULT_UFO_ROUTE)
   hitTarget.position.copy(hoverPos);
   group.add(hitTarget);
 
-  // 4-Act Loop Clock (18.0s cycle)
-  const CYCLE_SEC = 18.0;
-  let cycleTime = 3.6; // Start mid-descent so user immediately sees it flying in and locking!
+  // Studio: the approach takes as long as the drawn route needs at cruise speed (a tour over the
+  // city is minutes, not the original 5.8 s), easing into the hover over the last few seconds.
+  // The other acts keep their original timing, shifted by the longer approach.
+  const UFO_CRUISE = 70; // m/s along the route
+  const approachLen = approachCurve.getLength();
+  const DECEL = 4.0;
+  const APPROACH = Math.max(5.8, Math.min(600, approachLen / UFO_CRUISE + DECEL / 2));
+  const SHIFT = APPROACH - 5.8;
+  /** Metres flown along the approach after t seconds: cruise, then a steady stop at the hover. */
+  const flown = (t: number) => {
+    const v = approachLen / (APPROACH - DECEL / 2);
+    const cruise = APPROACH - DECEL;
+    if (t <= cruise) return v * t;
+    const tau = Math.min(DECEL, t - cruise);
+    return v * cruise + v * tau - (v * tau * tau) / (2 * DECEL);
+  };
+  const _bankA = new THREE.Vector3();
+  const _bankB = new THREE.Vector3();
+
+  // 4-Act Loop Clock (approach + 12.2 s)
+  const CYCLE_SEC = APPROACH + 12.2;
+  let cycleTime = 0; // starts at the beginning of its route
 
   return {
     id: 'alien-ufo',
     group,
     hitTarget,
+    cycleSeconds: CYCLE_SEC,
     setPhaseTime: (phaseTime: number) => {
       cycleTime = ((phaseTime % CYCLE_SEC) + CYCLE_SEC) % CYCLE_SEC;
-      if (cycleTime >= 6.0 && cycleTime < 12.2) {
+      if (cycleTime >= 6.0 + SHIFT && cycleTime < 12.2 + SHIFT) {
         soundFX.playUfoBeam();
-      } else if (cycleTime >= 12.4 && cycleTime < 14.2) {
+      } else if (cycleTime >= 12.4 + SHIFT && cycleTime < 14.2 + SHIFT) {
         soundFX.playUfoWarp();
       }
     },
     triggerAction: () => {
       // Jump directly into dramatic Warp Portal Charge -> Lightspeed Launch!
-      cycleTime = 12.55;
+      cycleTime = 12.55 + SHIFT;
       soundFX.playUfoWarp();
     },
     update: (dt, elapsed) => {
       cycleTime = (cycleTime + dt) % CYCLE_SEC;
+      // The original 18 s clock: the approach squeezed into 0..5.8, the rest as it was.
+      const ct = cycleTime < APPROACH ? (cycleTime / APPROACH) * 5.8 : cycleTime - SHIFT;
       beamUniforms.uTime.value = elapsed;
       warpUniforms.uTime.value = elapsed;
 
@@ -2007,28 +2031,36 @@ export function createAlienUfo(isSoftwareGl: boolean, route = DEFAULT_UFO_ROUTE)
       let irisOpen = 0;
       let warpCharge = 0;
 
-      if (cycleTime < 5.8) {
+      if (ct < 5.8) {
         // ACT 1: Atmospheric Curved Banking Approach -> Decelerate into Hover
         ufoRoot.visible = true;
         warpTunnelGroup.visible = false;
-        ufoRoot.scale.setScalar(UFO_BASE_SCALE);
+        // Arrives out of a flash of light at the start of its route instead of popping in.
+        ufoRoot.scale.setScalar(UFO_BASE_SCALE * THREE.MathUtils.smoothstep(cycleTime, 0, 1.2));
 
-        const rawU = cycleTime / 5.8;
-        const easeU = 1 - Math.pow(1 - rawU, 2.35);
+        const rawU = cycleTime / APPROACH;
+        const easeU = THREE.MathUtils.clamp(flown(cycleTime) / approachLen, 0, 1);
+        const ahead = 10 / approachLen;
         approachCurve.getPointAt(easeU, _vecA);
-        approachCurve.getPointAt(Math.min(1, easeU + 0.02), _vecB);
+        approachCurve.getPointAt(Math.min(1, easeU + ahead), _vecB);
 
         ufoRoot.position.copy(_vecA);
         // lookAt takes a world point; _vecB is in the module's own space.
         _lookWorld.copy(_vecB);
         if (ufoRoot.parent) _lookWorld.applyMatrix4(ufoRoot.parent.matrixWorld);
         ufoRoot.lookAt(_lookWorld);
-        const levelBlend = THREE.MathUtils.smoothstep(rawU, 0.58, 0.98);
+        // Bank into turns like an aircraft: roll by how sharply the path bends ahead.
+        approachCurve.getTangentAt(easeU, _bankA);
+        approachCurve.getTangentAt(Math.min(1, easeU + 30 / approachLen), _bankB);
+        const bend = _bankA.x * _bankB.z - _bankA.z * _bankB.x;
+        ufoRoot.rotateZ(THREE.MathUtils.clamp(bend * 1.4, -0.55, 0.55));
+        const levelBlend = THREE.MathUtils.smoothstep(cycleTime, APPROACH - DECEL, APPROACH - 0.1);
+        void rawU;
         ufoRoot.quaternion.slerp(_ufoLevelQuat, levelBlend);
 
         hullSpinGroup.rotation.y += dt * 0.85;
         dorsalHaloGroup.rotation.y -= dt * 0.55;
-      } else if (cycleTime < 12.6) {
+      } else if (ct < 12.6) {
         // ACT 2: Precision Hover & Alien Tractor Beam
         ufoRoot.visible = true;
         warpTunnelGroup.visible = false;
@@ -2046,18 +2078,18 @@ export function createAlienUfo(isSoftwareGl: boolean, route = DEFAULT_UFO_ROUTE)
         dorsalHaloGroup.rotation.y -= dt * 0.72;
 
         irisOpen =
-          THREE.MathUtils.smoothstep(cycleTime, 5.8, 6.3) *
-          (1 - THREE.MathUtils.smoothstep(cycleTime, 12.1, 12.6));
+          THREE.MathUtils.smoothstep(ct, 5.8, 6.3) *
+          (1 - THREE.MathUtils.smoothstep(ct, 12.1, 12.6));
         petalFlare = irisOpen * 0.58;
         beamStrength =
-          THREE.MathUtils.smoothstep(cycleTime, 6.05, 6.65) *
-          (1 - THREE.MathUtils.smoothstep(cycleTime, 11.85, 12.4));
-      } else if (cycleTime < 14.1) {
+          THREE.MathUtils.smoothstep(ct, 6.05, 6.65) *
+          (1 - THREE.MathUtils.smoothstep(ct, 11.85, 12.4));
+      } else if (ct < 14.1) {
         // ACT 3: Warp Singularity Portal Charge, Skyward Pitch & Gravitic Recoil
         ufoRoot.visible = true;
         ufoRoot.scale.setScalar(UFO_BASE_SCALE);
 
-        warpCharge = (cycleTime - 12.6) / 1.5; // 0..1
+        warpCharge = (ct - 12.6) / 1.5; // 0..1
         const recoil = Math.pow(warpCharge, 2.0) * 2.8;
         const vib = warpCharge * 0.13;
 
@@ -2088,9 +2120,9 @@ export function createAlienUfo(isSoftwareGl: boolean, route = DEFAULT_UFO_ROUTE)
         novaSphere.visible = false;
         streakInst.visible = false;
         for (let e = 0; e < echoRings.length; e++) echoRings[e].mesh.visible = false;
-      } else if (cycleTime < 15.8) {
+      } else if (ct < 15.8) {
         // ACT 4: ULTRA-SLEEK LIGHTSPEED PUNCH-THROUGH + SLIPSTREAM TUNNEL + SHOCKWAVES
-        const launchTime = cycleTime - 14.1; // 0..1.7s
+        const launchTime = ct - 14.1; // 0..1.7s
         const tNorm = launchTime / 1.7;
 
         warpTunnelGroup.visible = true;

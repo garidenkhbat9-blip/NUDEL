@@ -7,6 +7,18 @@ import { buildGraph, liftAboveBuildings, loadBuildings, loadRoads, routeAlongStr
 
 const SOURCE = "studio-route";
 
+/** Sükhbaatar's statue in the middle of Sükhbaatar Square. */
+const STATUE: LngLat = [106.91762, 47.91868];
+/**
+ * A tour for a flying ship: in from the west edge of the city, once round the centre, slowing and
+ * descending to hover over the statue. [lng, lat, metres above ground].
+ */
+const CITY_TOUR: [number, number, number][] = [
+  [106.880, 47.912, 220], [106.900, 47.928, 160], [106.918, 47.932, 150], [106.936, 47.926, 150],
+  [106.940, 47.912, 150], [106.926, 47.903, 140], [106.906, 47.904, 120], [106.900, 47.915, 90],
+  [106.908, 47.921, 65], [STATUE[0], STATUE[1], 45],
+];
+
 /**
  * Draws a module's route on the map and lets the admin drag, add and remove its points.
  * Points are stored in object-local metres, so moving or turning the object carries its route along.
@@ -67,6 +79,25 @@ export class RouteEditor {
     if (this.streetMode(o)) void this.routeStreets(o, points);
     else if (this.liftMode(o)) void this.liftFlight(o, points);
     else this.setPoints(o, points);
+  }
+
+  /**
+   * The ready-made city tour: the ship moves to the statue (its hover point) and its route becomes
+   * the tour, lifted over any building in the way.
+   */
+  cityTour(o: PlacedObject): void {
+    const settings = o.module ?? defaultModuleSettings(moduleById(o.assetId)!);
+    const at = { ...o, lng: STATUE[0], lat: STATUE[1] };
+    const up = o.scale * (o.stretch?.[1] ?? 1);
+    const route = CITY_TOUR.map(([lng, lat, h]) => {
+      const [x, z] = lngLatToLocal(at, lng, lat);
+      return [round(x), round(h / up), round(z)] as RoutePoint;
+    });
+    this.state.update(o.id, { lng: at.lng, lat: at.lat, altitude: 0, module: { ...settings, route } });
+    this.map?.flyTo({ center: [106.912, 47.917], zoom: 13.4, pitch: 50, duration: 1200 });
+    const now = this.state.find(o.id);
+    if (now && this.liftMode(now)) void this.liftFlight(now, route);
+    this.toasts.show("Хотыг тойрох нислэг тохирлоо: баруун захаас нисэж ирээд хотыг тойрч, Сүхбаатарын хөшөөн дээр гэрлээ тусгана.");
   }
 
   /** Flying modules keep above the buildings under their route unless the admin turned it off. */

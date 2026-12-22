@@ -40,6 +40,8 @@ export interface ModuleRuntime {
   update(dt: number, elapsed: number): void;
   setAtmosphere?(mode: AtmosphereMode): void;
   setPhaseTime?(seconds: number): void;
+  /** Length of one show (arrive, act, leave) for modules that play one; schedules time it. */
+  cycleSeconds?: number;
   triggerAction?(): void;
   setSpeed?(speed: number): void;
   dispose(): void;
@@ -53,6 +55,8 @@ export interface ModuleDef {
   /** Label for triggerAction, when the module has one. */
   actionLabel?: string;
   phaseSeconds?: number;
+  /** Plays a show that ends with it leaving (the UFO): its schedule sets show times. */
+  show?: boolean;
   speed?: { label: string; min: number; max: number; step: number; default: number };
   presets?: string[];
   /** Present when the admin may draw the module's path on the map. */
@@ -120,6 +124,7 @@ function fromScene(instance: SceneModuleInstance, speedHook?: "traffic" | "mecha
     update: (dt, elapsed) => instance.update(dt, elapsed),
     setAtmosphere: instance.setAtmosphere,
     setPhaseTime: instance.setPhaseTime,
+    cycleSeconds: instance.cycleSeconds,
     triggerAction: instance.triggerAction,
     setSpeed: speedHook === "traffic" ? instance.setTrafficSpeed : speedHook === "mecha" ? instance.setMechaSpeed : undefined,
     dispose: () => instance.dispose(),
@@ -129,7 +134,7 @@ function fromScene(instance: SceneModuleInstance, speedHook?: "traffic" | "mecha
 const scene = (
   id: string, name: string, category: Category, description: string,
   load: (ctx: ModuleCreateContext & { route?: RoutePoint[] }) => Promise<SceneModuleInstance>,
-  extra: Partial<Pick<ModuleDef, "actionLabel" | "phaseSeconds" | "speed" | "route">> & { speedHook?: "traffic" | "mecha" } = {},
+  extra: Partial<Pick<ModuleDef, "actionLabel" | "phaseSeconds" | "speed" | "route" | "show">> & { speedHook?: "traffic" | "mecha" } = {},
 ): ModuleDef => ({
   id, name, category, description, ...extra,
   async create(ctx) {
@@ -200,7 +205,7 @@ export const MODULES: ModuleDef[] = [
       const route = c.route!;
       return (await imaginative()).createAlienUfo(false, { approach: route.slice(0, -1), hover: route[route.length - 1] });
     },
-    { route: UFO_ROUTE, actionLabel: "Портал үсрэлт", phaseSeconds: 18 }),
+    { route: UFO_ROUTE, actionLabel: "Портал үсрэлт", phaseSeconds: 18, show: true }),
   scene("zaisan-memorial", "Зайсан — Огторгуйн Астролаб ба Гэрэлт Хүрхрээ", "buildings", "Зайсангийн дурсгал, астролаб ба гэрэлт хүрхрээ.",
     async (c) => (await landmarks()).createZaisanMemorial(c.maxAnisotropy, false), { actionLabel: "Үйлдэл эхлүүлэх" }),
   scene("sukhbaatar-statue", "Сүхбаатарын Хөшөө — Монгол Өвийн Цогцолбор", "buildings", "Сүхбаатарын хөшөө ба өвийн цогцолбор.",

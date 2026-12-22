@@ -30,6 +30,8 @@ export interface SceneModuleInstance {
   setTrafficSpeed?: (speed: number) => void;
   setMechaSpeed?: (speed: number) => void;
   setPhaseTime?: (phaseTime: number) => void;
+  /** Studio: length of one full show (arrive, act, leave), for modules that play one. */
+  cycleSeconds?: number;
   triggerAction?: () => void;
   getRideTransform?: (outPos: THREE.Vector3, outLook: THREE.Vector3) => boolean;
   dispose: () => void;

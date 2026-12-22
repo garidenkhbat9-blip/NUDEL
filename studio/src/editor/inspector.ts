@@ -1,6 +1,6 @@
 import { hiddenKey, type EditorState, type HiddenBuilding, type ObjectPatch } from "../world/objects/editor-state";
 import { fitToBuilding, type FitMode } from "../world/objects/fit-building";
-import { describeSchedule, type Schedule } from "../world/objects/schedule";
+import { describeSchedule, describeShow, type Schedule } from "../world/objects/schedule";
 import { placedSize, resizeTo, type AssetMeta, type PlacedObject } from "../world/objects/model";
 import { fmt, h, icon } from "./dom";
 import type { RouteEditor } from "./route-editor";
@@ -50,6 +50,11 @@ export class Inspector {
   private scheduleFrom?: HTMLInputElement;
   private scheduleTo?: HTMLInputElement;
   private scheduleNote?: HTMLElement;
+  private scheduleEvery?: HTMLSelectElement;
+  private scheduleEveryField?: HTMLElement;
+  private scheduleFromLabel?: HTMLElement;
+  private scheduleToLabel?: HTMLElement;
+  private scheduleHelp?: HTMLElement;
   private lockNote?: HTMLElement;
   private fitSignature = "";
 
@@ -188,6 +193,10 @@ export class Inspector {
         h("input", { type: "checkbox", id: "f-streets", attrs: { name: "streets" }, checked: streets,
           on: { change: (e) => this.routes.setStreets(object, (e.target as HTMLInputElement).checked) } }),
         h("span", { text: "Гудамжаар явах — байшин, мод дундуур гарахгүй" })),
+      spec.kind === "flight" && h("button", {
+        class: "btn btn-ghost", type: "button", text: "Хотыг тойрох нислэг — Сүхбаатарын хөшөөн дээр",
+        on: { click: () => this.routes.cityTour(object) },
+      }),
       spec.kind === "flight" && h("label", { class: "check-row", attrs: { for: "f-above" } },
         h("input", { type: "checkbox", id: "f-above", attrs: { name: "above-buildings" }, checked: this.routes.liftMode(object),
           on: { change: (e) => this.routes.setAboveBuildings(object, (e.target as HTMLInputElement).checked) } }),
@@ -275,7 +284,10 @@ export class Inspector {
   /** Schedule: on/off and daily hours (Ulaanbaatar time) when the object is in the city. */
   private scheduleSection(): HTMLElement {
     const commitSchedule = () => {
-      const next: Schedule = { on: !!this.scheduleOn?.checked, from: this.scheduleFrom?.value || undefined, to: this.scheduleTo?.value || undefined };
+      const every = Number(this.scheduleEvery?.value) || undefined;
+      const show = !this.scheduleEveryField?.hidden;
+      const next: Schedule = { on: !!this.scheduleOn?.checked, from: this.scheduleFrom?.value || undefined, to: this.scheduleTo?.value || undefined,
+        ...(show && every ? { every } : {}) };
       this.commit({ schedule: next });
     };
     this.scheduleOn = h("input", { type: "checkbox", id: "f-sched-on", attrs: { name: "schedule-on" }, on: { change: commitSchedule } });
@@ -283,14 +295,23 @@ export class Inspector {
     this.scheduleFrom = time("f-sched-from");
     this.scheduleTo = time("f-sched-to");
     this.scheduleNote = h("p", { class: "field-note", attrs: { role: "status" } });
+    this.scheduleEvery = h("select", { class: "field-input", id: "f-sched-every", attrs: { name: "schedule-every" }, on: { change: commitSchedule } },
+      h("option", { value: "", text: "Өдөрт нэг удаа" }),
+      ...[1, 2, 3, 4, 6, 8, 12].map((n) => h("option", { value: String(n), text: `${n} цаг тутам` })));
+    this.scheduleEveryField = h("div", { class: "field" },
+      h("label", { class: "field-label", attrs: { for: "f-sched-every" }, text: "Давтах" }), this.scheduleEvery);
+    this.scheduleFromLabel = h("label", { class: "field-label", attrs: { for: "f-sched-from" }, text: "Эхлэх цаг" });
+    this.scheduleToLabel = h("label", { class: "field-label", attrs: { for: "f-sched-to" }, text: "Дуусах цаг" });
+    this.scheduleHelp = h("p", { class: "field-note" });
     return h("section", { class: "panel-section", attrs: { "aria-labelledby": "sched-title" } },
       h("h3", { class: "section-title", id: "sched-title", text: "Хуваарь" }),
       h("label", { class: "check-row", attrs: { for: "f-sched-on" } }, this.scheduleOn, h("span", { text: "Асаалттай — хотод харагдана" })),
       h("div", { class: "field-grid" },
-        h("div", { class: "field" }, h("label", { class: "field-label", attrs: { for: "f-sched-from" }, text: "Эхлэх цаг" }), this.scheduleFrom),
-        h("div", { class: "field" }, h("label", { class: "field-label", attrs: { for: "f-sched-to" }, text: "Дуусах цаг" }), this.scheduleTo)),
+        h("div", { class: "field" }, this.scheduleFromLabel, this.scheduleFrom),
+        h("div", { class: "field" }, this.scheduleToLabel, this.scheduleTo)),
+      this.scheduleEveryField,
       this.scheduleNote,
-      h("p", { class: "field-note", text: "Цаг хоёуланг нь хоосон үлдээвэл бүтэн өдөр. Дуусах цаг эхлэхээс өмнө бол шөнө дундыг давна (22:00–02:00). Улаанбаатарын цагаар." }));
+      this.scheduleHelp);
   }
 
   /** "Put it where the old building stood": fits the object to a hidden NUDEL building's footprint. */
@@ -390,15 +411,16 @@ export class Inspector {
     }
 
     if (def.phaseSeconds) {
+      const phaseMax = Math.round(this.runtimeOf(object.id)?.cycleSeconds ?? def.phaseSeconds);
       const out = h("output", { class: "range-value", attrs: { for: "m-phase" }, text: "—" });
       rows.push(h("div", { class: "field" },
         h("div", { class: "range-head" }, h("label", { class: "field-label", attrs: { for: "m-phase" }, text: "Үе шат руу шилжих (сек)" }), out),
         h("input", {
-          type: "range", id: "m-phase", min: "0", max: String(def.phaseSeconds), step: "0.5", value: "0",
+          type: "range", id: "m-phase", min: "0", max: String(phaseMax), step: "0.5", value: "0",
           attrs: { name: "phase" },
           on: { input: (e) => {
             const v = Number((e.target as HTMLInputElement).value);
-            out.value = `${v} / ${def.phaseSeconds}`;
+            out.value = `${v} / ${phaseMax}`;
             this.runtimeOf(object.id)?.setPhaseTime?.(v);
           } },
         })));
@@ -471,7 +493,15 @@ export class Inspector {
     if (this.scheduleTo && !typing(this.scheduleTo)) this.scheduleTo.value = sched?.to ?? "";
     if (this.scheduleFrom) this.scheduleFrom.disabled = sched ? !sched.on : false;
     if (this.scheduleTo) this.scheduleTo.disabled = sched ? !sched.on : false;
-    if (this.scheduleNote) this.scheduleNote.textContent = describeSchedule(sched);
+    const show = !!moduleById(object.assetId)?.show;
+    if (this.scheduleEveryField) this.scheduleEveryField.hidden = !show;
+    if (this.scheduleEvery && !typing(this.scheduleEvery)) { this.scheduleEvery.value = sched?.every ? String(sched.every) : ""; this.scheduleEvery.disabled = sched ? !sched.on : false; }
+    if (this.scheduleFromLabel) this.scheduleFromLabel.textContent = show ? "Гарч ирэх цаг" : "Эхлэх цаг";
+    if (this.scheduleToLabel) this.scheduleToLabel.textContent = show ? "Сүүлийн удаа (заавал биш)" : "Дуусах цаг";
+    if (this.scheduleHelp) this.scheduleHelp.textContent = show
+      ? "Хөлөг гарч ирэх цагтаа хотын захаас нисэж ирээд маршрутаараа нэг тойрч, төгсгөлийн цэг дээр гэрлээ тусгаад гэрлийн хурдаар үсэрч алга болно. Дараа нь «Давтах» цаг өнгөрөхөд дахин гарч ирнэ. Улаанбаатарын цагаар. Сонгосон үед засварлахад зориулж тасралтгүй харагдана."
+      : "Цаг хоёуланг нь хоосон үлдээвэл бүтэн өдөр. Дуусах цаг эхлэхээс өмнө бол шөнө дундыг давна (22:00–02:00). Улаанбаатарын цагаар.";
+    if (this.scheduleNote) this.scheduleNote.textContent = show ? describeShow(sched, this.runtimeOf(object.id)?.cycleSeconds) : describeSchedule(sched);
     const locked = !!object.locked;
     if (this.lockInput2) this.lockInput2.checked = locked;
     if (this.lockNote) this.lockNote.textContent = locked
