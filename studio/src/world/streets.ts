@@ -12,7 +12,8 @@ export type LngLat = [number, number];
 
 const M_PER_DEG = 111_320;
 /** Roads a giant robot may walk on: streets, not footpaths, rails or ferries. */
-const WALKABLE = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service"]);
+// No "service": driveways, parking aisles and passages run through yards and under buildings.
+const WALKABLE = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "minor"]);
 
 export interface RoadGraph {
   /** Node positions, lng/lat. */

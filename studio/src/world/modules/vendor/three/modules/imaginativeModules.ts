@@ -1,3 +1,4 @@
+import { roundedLoop } from '../../../walk-path';
 import * as THREE from 'three';
 import { createArchitecturalGlassMaterial } from '../materials';
 import {
@@ -170,12 +171,14 @@ export function createWalkingMecha(
   const canopyGlassMat = createArchitecturalGlassMaterial('#38bdf8', isSoftwareGl, 0.48);
 
   // Open patrol curve in the South-Central Ulaanbaatar district (free of tracks or floating halos)
+  // Studio: follow the drawn line exactly (corners rounded by a few metres); a spline through
+  // the bare corner points swung far off the street and through buildings.
   const patrolCurve = new THREE.CatmullRomCurve3(
-    patrolPoints.map(([x, , z]) => new THREE.Vector3(x, 0, z)),
+    roundedLoop(patrolPoints.map(([x, , z]) => [x, z] as [number, number]), 6, 1).map(([x, z]) => new THREE.Vector3(x, 0, z)),
     true,
-    'catmullrom',
-    0.5,
+    'centripetal',
   );
+  const patrolLength = patrolCurve.getLength();
 
   // Dedicated tight per-foot contact shadows + central body ambient shadow (keeps feet anchored to floor)
   const makeFootShadow = () => {
@@ -611,21 +614,109 @@ export function createWalkingMecha(
   visorStrip.position.set(0, 0.92, 1.06);
   headPivot.add(visorStrip);
 
-  const scanConeMat = new THREE.MeshBasicMaterial({
-    color: 0x38bdf8,
-    transparent: true,
-    opacity: 0.085,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-  });
-  const scanConeGeo = new THREE.ConeGeometry(3.4, 15.5, 18, 1, true);
-  scanConeGeo.translate(0, -7.75, 0);
-  scanConeGeo.rotateX(-Math.PI / 2);
-  const scanBeam = new THREE.Mesh(scanConeGeo, scanConeMat);
+  // Studio: a volumetric light beam instead of a flat plastic cone. Bright at the visor, fading
+  // with distance, soft at its edges, stopping at the ground where it leaves a pool of light.
+  const BEAM_LEN = 30;
+  const scanUniforms = {
+    uTime: { value: 0 },
+    uIntensity: { value: 1 },
+    uToGround: { value: new THREE.Matrix4() },
+    uCore: { value: new THREE.Color(0x7fe3ff) },
+    uEdge: { value: new THREE.Color(0x0ea5e9) },
+  };
+  const makeBeamMat = (strength: number, softness: number) =>
+    new THREE.ShaderMaterial({
+      uniforms: { ...scanUniforms, uStrength: { value: strength }, uSoft: { value: softness } },
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      vertexShader: `
+        uniform mat4 uToGround;
+        varying float vAlong;
+        varying float vFacing;
+        varying float vGroundY;
+        void main() {
+          vAlong = 1.0 - uv.y;
+          vGroundY = (uToGround * vec4(position, 1.0)).y;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vec3 n = normalize(normalMatrix * normal);
+          vFacing = abs(dot(n, normalize(-mv.xyz)));
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `
+        uniform float uTime, uIntensity, uStrength, uSoft;
+        uniform vec3 uCore, uEdge;
+        varying float vAlong;
+        varying float vFacing;
+        varying float vGroundY;
+        void main() {
+          if (vGroundY < 0.0) discard;
+          float fall = pow(1.0 - vAlong, 1.6) * smoothstep(0.0, 0.05, vAlong);
+          float edge = pow(vFacing, uSoft);
+          float shimmer = 0.88 + 0.12 * sin(vAlong * 38.0 - uTime * 5.0);
+          float ground = smoothstep(0.0, 0.8, vGroundY);
+          float a = uStrength * uIntensity * fall * edge * shimmer * ground;
+          vec3 col = mix(uCore, uEdge, smoothstep(0.0, 0.7, vAlong) * 0.85 + (1.0 - edge) * 0.15);
+          gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
+        }`,
+    });
+  const beamGeo = (radius: number) => {
+    const g = new THREE.ConeGeometry(radius, BEAM_LEN, 40, 30, true);
+    g.translate(0, -BEAM_LEN / 2, 0);
+    g.rotateX(-Math.PI / 2);
+    return g;
+  };
+  const scanBeam = new THREE.Group();
   scanBeam.position.set(0, 0.9, 1.12);
-  scanBeam.rotation.x = 0.46;
+  scanBeam.rotation.x = 0.6;
+  scanBeam.add(new THREE.Mesh(beamGeo(5.2), makeBeamMat(0.5, 1.3)));
+  scanBeam.add(new THREE.Mesh(beamGeo(1.7), makeBeamMat(0.75, 0.9)));
+  scanBeam.children.forEach((m) => (m.renderOrder = 2));
   headPivot.add(scanBeam);
+
+  // Pool of light where the beam meets the ground (placed every frame).
+  const poolMat = new THREE.ShaderMaterial({
+    uniforms: scanUniforms,
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `varying vec2 vUv; void main() { vUv = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      uniform float uTime, uIntensity;
+      uniform vec3 uCore, uEdge;
+      varying vec2 vUv;
+      void main() {
+        float r = length(vUv);
+        if (r > 1.0) discard;
+        float glow = pow(1.0 - r, 1.7);
+        float ring = smoothstep(0.06, 0.0, abs(r - fract(uTime * 0.35))) * (1.0 - r) * 0.5;
+        vec3 col = mix(uCore, uEdge, smoothstep(0.0, 0.8, r));
+        gl_FragColor = vec4(col, clamp((glow * 0.7 + ring) * uIntensity, 0.0, 1.0));
+      }`,
+  });
+  const beamPool = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), poolMat);
+  beamPool.rotation.order = 'YXZ';
+  beamPool.renderOrder = 1;
+  group.add(beamPool);
+  const _beamM = new THREE.Matrix4();
+  const _beamO = new THREE.Vector3();
+  const _beamD = new THREE.Vector3();
+  const placeBeam = () => {
+    scanBeam.updateWorldMatrix(true, false);
+    _beamM.copy(scanBeam.matrix);
+    for (let p = scanBeam.parent; p && p !== group; p = p.parent) _beamM.premultiply(p.matrix);
+    scanUniforms.uToGround.value.copy(_beamM);
+    _beamO.setFromMatrixPosition(_beamM);
+    _beamD.set(0, 0, 1).transformDirection(_beamM);
+    const hits = _beamD.y < -0.05 && _beamO.y > 0 && -_beamO.y / _beamD.y < BEAM_LEN;
+    beamPool.visible = hits;
+    if (!hits) return;
+    const t = -_beamO.y / _beamD.y;
+    const r = 5.2 * (t / BEAM_LEN) * 0.9;
+    const down = -_beamD.y;
+    beamPool.position.set(_beamO.x + _beamD.x * t, 0.06, _beamO.z + _beamD.z * t);
+    beamPool.rotation.set(-Math.PI / 2, Math.atan2(_beamD.x, _beamD.z), 0);
+    beamPool.scale.set(r, Math.min(r / down, r * 2.5), 1);
+  };
 
   // 5. Heavy Armored Gauntlets: Ornate Aegis Tower Shield (Left Hand) & Plasma-Runed Greatsword (Right Hand)
   const swordCoreMat = new THREE.MeshStandardMaterial({
@@ -1037,7 +1128,7 @@ export function createWalkingMecha(
   // MECHA_STRIDE long however long the route is drawn (a fixed 10 steps made giant leaps on a
   // long route). Even, so left and right feet still alternate around the loop.
   const MECHA_STRIDE = 5;
-  const N_STEPS = Math.max(10, 2 * Math.round(patrolCurve.getLength() / (2 * MECHA_STRIDE)));
+  const N_STEPS = Math.max(10, 2 * Math.round(patrolLength / (2 * MECHA_STRIDE)));
   function getStepStation(stepIdx: number, side: -1 | 1, out: THREE.Vector3) {
     const u = (((stepIdx % N_STEPS) + N_STEPS) % N_STEPS) / N_STEPS;
     patrolCurve.getPointAt(u, out);
@@ -1130,7 +1221,13 @@ export function createWalkingMecha(
 
       // Slow, thunderous colossal Titan cadence (~2.2s per massive stride at 1.0x)
       if (effectiveSpeed > 0.01) {
-        stepCounter += dt * 0.46 * effectiveSpeed;
+        // A giant slows into a turn: up to half speed through a sharp corner.
+        const u0 = ((((stepCounter - 0.5) % N_STEPS) + N_STEPS) % N_STEPS) / N_STEPS;
+        patrolCurve.getTangentAt(u0, _vecA);
+        patrolCurve.getTangentAt((u0 + 6 / patrolLength) % 1, _vecB);
+        const turn = Math.acos(THREE.MathUtils.clamp(_vecA.x * _vecB.x + _vecA.z * _vecB.z, -1, 1));
+        const turnSlow = 1 - 0.5 * THREE.MathUtils.clamp(turn / (Math.PI / 2), 0, 1);
+        stepCounter += dt * 0.46 * effectiveSpeed * turnSlow;
       }
 
       const currStep = Math.floor(stepCounter);
@@ -1194,7 +1291,9 @@ export function createWalkingMecha(
       const wrappedStep = (((currStep + stepFrac - 0.5) % N_STEPS) + N_STEPS) % N_STEPS;
       const bodyCurveU = wrappedStep / N_STEPS;
       patrolCurve.getPointAt(bodyCurveU, _vecA);
-      patrolCurve.getPointAt((bodyCurveU + 0.015) % 1, _vecB);
+      // Face where the feet are going: the path's direction a couple of metres ahead (a fixed
+      // share of the whole loop looked tens of metres ahead on a long route: sideways moonwalk).
+      patrolCurve.getPointAt((bodyCurveU + 2.5 / patrolLength) % 1, _vecB);
 
       mechaRoot.position.set(_vecA.x, 0, _vecA.z);
       _vecC.subVectors(_vecB, _vecA);
@@ -1202,7 +1301,7 @@ export function createWalkingMecha(
       if (_vecC.lengthSq() > 0.0001) {
         _vecC.normalize();
         _quatTarget.setFromUnitVectors(_forwardZ, _vecC);
-        mechaRoot.quaternion.slerp(_quatTarget, 1 - Math.exp(-5.0 * dt));
+        mechaRoot.quaternion.slerp(_quatTarget, 1 - Math.exp(-7.0 * dt));
       }
 
       // C1-continuous lateral weight shift (exact 0 at foot-change boundaries -> ZERO snapping!)
@@ -1329,7 +1428,9 @@ export function createWalkingMecha(
         dt,
       );
       reactorLight.intensity = overdriveTimer > 0 ? 13.0 : 5.6;
-      scanConeMat.opacity = overdriveTimer > 0 ? 0.16 : 0.1;
+      scanUniforms.uTime.value = elapsed;
+      scanUniforms.uIntensity.value = THREE.MathUtils.damp(scanUniforms.uIntensity.value, overdriveTimer > 0 ? 1.7 : 1, 4, dt);
+      placeBeam();
 
       // Update stone dust puffs (zero allocations)
       for (let i = 0; i < dustPuffs.length; i++) {
