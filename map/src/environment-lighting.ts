@@ -1,6 +1,7 @@
 import type { Map } from 'maplibre-gl';
 import { THEMES as LANDMARK_THEMES, setTheme } from 'maplibre-landmarks';
 import { ENVIRONMENT_THEMES, type EnvironmentKey, type Phase, type VisualMode } from './environment-theme';
+import { installMountains } from './terrain/mountains';
 
 // maplibre-landmarks 0.6 exposes ThemeValues and its mutable THEMES registry.
 // Its public setTheme refreshes every scene's light rig and each tree's foliage
@@ -19,4 +20,6 @@ export function applyEnvironmentLighting(map: Map, key: EnvironmentKey): void {
     'fog-color': atmosphere.fog, 'fog-ground-blend': atmosphere.groundBlend,
     'horizon-fog-blend': .7,
   });
+  // The mountains around the city, shaded for this phase (added once, kept across style swaps).
+  installMountains(map, phase === 'night');
 }

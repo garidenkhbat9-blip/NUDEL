@@ -95,6 +95,8 @@ class ObjectsModule implements LayerModule {
   });
   private lastFrame = 0;
   private readonly started = performance.now();
+  /** Ground height (m) under a point: the map's terrain, 0 in the flat city. */
+  groundAt?: (lng: number, lat: number) => number;
   /** The map's camera (mercator → clip) and canvas size, from the last render: for on-screen tests. */
   viewMatrix?: ArrayLike<number>;
   viewSize: [number, number] = [0, 0];
@@ -256,11 +258,21 @@ class ObjectsModule implements LayerModule {
     return c.x > -margin && c.x < w + margin && c.y > -margin && c.y < h + margin;
   }
 
+  /** A sum of the ground heights under every object: changes when the terrain under them does. */
+  groundSignature(): number {
+    let sum = 0;
+    for (const node of this.nodes.values()) sum += this.groundAt?.(node.object.lng, node.object.lat) ?? 0;
+    return Math.round(sum * 10);
+  }
+
   place(origin: Origin): void {
     this.lastOrigin = origin;
     for (const node of this.nodes.values()) {
       const o = node.object;
-      const [x, y, z] = localPosition(origin, [o.lng, o.lat], o.altitude);
+      // On the mountains around the city the ground is raised (the map's terrain); in the city it is 0.
+      const ground = this.groundAt?.(o.lng, o.lat) ?? 0;
+      const [x, groundY, z] = localPosition(origin, [o.lng, o.lat], ground);
+      const y = localPosition(origin, [o.lng, o.lat], o.altitude + ground)[1];
       node.holder.position.set(x, y, z);
       // Heading turns clockwise seen from above; pitch tips the nose up; roll banks.
       node.holder.rotation.set(o.pitch * DEG, -o.heading * DEG, o.roll * DEG, "YXZ");
@@ -270,7 +282,7 @@ class ObjectsModule implements LayerModule {
       const cycle = node.runtime?.cycleSeconds;
       const inCity = cycle ? showPhase(o.schedule, cycle) !== null : isScheduledNow(o.schedule);
       node.holder.visible = o.visible && !!node.size && (inCity || o.id === this.selectedId);
-      this.placeShadow(node, x, z);
+      this.placeShadow(node, x, groundY, z);
       this.applyModuleSettings(node);
     }
     this.placeSelection(origin);
@@ -280,7 +292,7 @@ class ObjectsModule implements LayerModule {
    * The object's ground shadow: its footprint swept away from the sun by its height (the outline of
    * footprint and roof projected on the ground), in the map's building-shadow colour.
    */
-  private placeShadow(node: Node, x: number, z: number): void {
+  private placeShadow(node: Node, x: number, groundY: number, z: number): void {
     const o = node.object;
     const show = node.holder.visible && !node.runtime?.hit && o.altitude < 1;
     if (!show) { if (node.shadow) node.shadow.visible = false; return; }
@@ -308,7 +320,7 @@ class ObjectsModule implements LayerModule {
       } else node.shadow.geometry = new ShapeGeometry(shape);
       node.shadowKey = key;
     }
-    node.shadow!.position.set(x, 0.04, z);
+    node.shadow!.position.set(x, groundY + 0.04, z);
     node.shadow!.visible = true;
   }
 
@@ -499,7 +511,30 @@ export class ObjectsLayer extends ModuleLayer {
   onAdd(map: MlMap, gl: WebGL2RenderingContext): void {
     this.mapRef = map;
     super.onAdd(map, gl);
+    this.objects.groundAt = (lng, lat) => (map.getTerrain() ? map.queryTerrainElevation([lng, lat]) ?? 0 : 0);
+    // The mountains' terrain comes and goes with the view (and its heights arrive tile by tile):
+    // set the objects on the ground again whenever it changes.
+    map.on("terrain", this.regroundSoon);
+    map.on("idle", this.reground);
   }
+
+  onRemove(map: MlMap, gl: WebGL2RenderingContext): void {
+    map.off("terrain", this.regroundSoon);
+    map.off("idle", this.reground);
+    super.onRemove(map, gl);
+  }
+
+  private groundSeen = 0;
+  private readonly regroundSoon = (): void => { this.groundSeen = Number.NaN; this.reground(); };
+  private readonly reground = (): void => {
+    const origin = this.objects.lastOrigin;
+    if (!origin) return;
+    const seen = this.objects.groundSignature();
+    if (seen === this.groundSeen) return; // nothing moved under them: no extra frame
+    this.groundSeen = seen;
+    this.objects.place(origin);
+    this.mapRef?.triggerRepaint();
+  };
 
   render(gl: WebGL2RenderingContext, options: CustomRenderMethodInput): void {
     this.matrix = options.defaultProjectionData.mainMatrix;

@@ -5,6 +5,7 @@ import { installCurrentLocation } from "./current-location";
 import { installTerritory } from "./territory-layer";
 import { installViewportBridge } from "./viewport-bridge";
 import { installPublishedWorld } from "./published-world";
+import { mountainsEnabled, mountainsSupported, setMountainsEnabled } from "./terrain/mountains";
 import type {
   AllPaintProperties,
 } from "maplibre-gl";
@@ -113,6 +114,12 @@ app.innerHTML = `
     <div class="layer-setting depth-setting">
       <button id="toggle3d" class="switch" type="button" role="switch" aria-checked="true">
         <span class="switch-label">3D барилга</span>
+        <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+      </button>
+    </div>
+    <div class="layer-setting depth-setting" id="mountains-setting">
+      <button id="toggle-mountains" class="switch" type="button" role="switch" aria-checked="true">
+        <span class="switch-label">3D уулс</span>
         <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
       </button>
     </div>
@@ -505,6 +512,18 @@ layersPanel.addEventListener("focusout", (event) => {
   if (event.relatedTarget instanceof Node && !layersPanel.contains(event.relatedTarget)
     && !layersToggle.contains(event.relatedTarget)) setLayersOpen(false);
 });
+
+// 3D mountains (Bogd Khan, Zaisan…): on by default; a slow phone can switch them off.
+{
+  const toggle = document.querySelector<HTMLButtonElement>("#toggle-mountains");
+  if (!mountainsSupported()) document.querySelector<HTMLElement>("#mountains-setting")?.remove();
+  toggle?.setAttribute("aria-checked", String(mountainsEnabled()));
+  toggle?.addEventListener("click", () => {
+    const on = !mountainsEnabled();
+    toggle.setAttribute("aria-checked", String(on));
+    setMountainsEnabled(map, on, phase === "night");
+  });
+}
 
 document.querySelector("#toggle3d")?.addEventListener("click", () => {
   show3D = !show3D;

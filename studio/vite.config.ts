@@ -38,7 +38,7 @@ export default defineConfig({
   resolve: {
     alias: { "@nudel/map": join(MAP_DIR, "src") },
     // Map code imported from ../map uses the Studio's copies, so there is one three.js / MapLibre.
-    dedupe: ["three", "maplibre-gl", "maplibre-landmarks", "h3-js"],
+    dedupe: ["three", "maplibre-gl", "maplibre-landmarks", "h3-js", "pbf", "@mapbox/vector-tile", "@maplibre/vt-pbf"],
   },
   server: { fs: { allow: [here, MAP_DIR] } },
   test: { include: ["tests/**/*.test.ts"], environment: "node" },
