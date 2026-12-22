@@ -101,16 +101,25 @@ export class Publisher {
     }
     const ok = await confirmDialog(this.deps.dialog, {
       title: "NUDEL хавтсаа сонгоно уу",
-      body: "Дараагийн цонхонд map, studio хавтас агуулсан NUDEL хавтсаа сонгоно уу (жишээ нь Documents\\NUDEL). Браузер «засах эрх» асуухад зөвшөөрнө үү. Нэг удаа сонгоход дараа нь санана.",
+      body: "Дараагийн цонхны дээд талын хаягийн мөрөнд NUDEL хавтасныхаа бүтэн хаягийг бичээд Enter дарна уу (жишээ нь C:\\Users\\DELL\\Documents\\NUDEL — дотор нь map, studio хавтас харагдана). Тэгээд «Select Folder», дараа нь Chrome-ийн «Edit files» дээр дарна. Нэг удаа сонгоход дараа нь санана.",
       confirm: "Хавтас сонгох", tone: "primary",
     });
     if (!ok) return null;
     try {
-      root = await picker({ id: "nudel-project", mode: "readwrite", startIn: "documents" });
-    } catch { return null; } // closed the picker
+      root = await picker({ id: "nudel-project", mode: "readwrite" });
+    } catch (error) {
+      // Closed the picker, or said no to "Edit files": say so instead of stopping silently.
+      const aborted = error instanceof DOMException && error.name === "AbortError";
+      await this.explain("Хавтас сонгогдсонгүй",
+        aborted
+          ? "Хавтас сонгох цонх, эсвэл Chrome-ийн «Edit files» асуулт хаагдсан тул Publish зогслоо. Дахин Publish дарж, NUDEL хавтсаа сонгоод «Edit files» дээр дарна уу."
+          : `Chrome энэ хавтсыг сонгохыг зөвшөөрсөнгүй (${error instanceof Error ? error.message : String(error)}). NUDEL хавтсаа шууд сонгоно уу.`);
+      return null;
+    }
     const map = await mapFolder(root);
     if (!map) {
-      this.deps.toasts.show(`«${root.name}» дотор map хавтас (package.json-тэй) олдсонгүй. NUDEL хавтсаа сонгоно уу.`, { tone: "error", ms: 9000 });
+      await this.explain("Буруу хавтас сонгогдлоо",
+        `Сонгосон «${root.name}» хавтас дотор map хавтас (package.json-тэй) алга. OneDrive-ийн Documents биш, NUDEL хавтсаа сонгоно уу: хаягийн мөрөнд бүтэн хаягийг (жишээ нь C:\\Users\\DELL\\Documents\\NUDEL) бичээд Enter дарна.`);
       return null;
     }
     await saveFolder(root);
@@ -174,12 +183,17 @@ export class Publisher {
       this.done(target.root.name === "map" ? "NUDEL" : target.root.name);
     } catch (error) {
       console.error("[Studio] publish failed", error);
-      toasts.show(`Publish амжилтгүй: ${error instanceof Error ? error.message : String(error)}`, { tone: "error", ms: 10000 });
+      await this.explain("Publish амжилтгүй", `Хавтас руу бичиж чадсангүй: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       this.busy = false;
       this.button.disabled = false;
       this.button.textContent = label;
     }
+  }
+
+  /** A problem the admin must see (a toast is too easy to miss here). */
+  private async explain(title: string, body: string): Promise<void> {
+    await confirmDialog(this.deps.dialog, { title, body, confirm: "Ойлголоо", tone: "primary" });
   }
 
   /** Tells the admin the last step: push, and the app shows it a few minutes later. */
