@@ -21,8 +21,8 @@ const hitSize = new Vector3();
 const DEG = Math.PI / 180;
 /** Redraw rate while an animated object is on screen: 30 a second is smooth and halves the work. */
 const ANIMATION_FRAME_MS = 33;
-/** Moving bodies off screen (a robot walking its route) still move, at 2 redraws a second. */
-const OFFSCREEN_TICK_MS = 500;
+/** Moving bodies off screen (a robot walking its route) still move, checked every 1.5 s. */
+const OFFSCREEN_TICK_MS = 1500;
 /** A show waiting for its start time is checked this often. */
 const SHOW_CHECK_MS = 5000;
 

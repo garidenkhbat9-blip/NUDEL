@@ -8,6 +8,8 @@ import { buildingHeight } from './buildings/building-style';
 import { buildingsAt, createBuildingHighlight } from './current-building';
 import { validFix, watchCurrentLocation, type LiveFix, type LiveLocationStatus, type RouteCoordinates } from './current-location-source';
 
+/** How long the pin keeps easing (height, accuracy circle) after it moves. */
+const LIVE_AFTER_MS = 2500;
 const LAYER_ID = 'nudel-current-location';
 const ROUTE_SOURCE_ID = 'nudel-recorded-route';
 const ROUTE_LAYER_ID = 'nudel-recorded-route-line';
@@ -46,6 +48,8 @@ class LocationBeacon implements LayerModule {
   private roofTarget = 0;
   private nextRoofSample = 0;
   private lastFrame = 0;
+  /** The pin animates (gliding to a fix, settling) until then; at rest the map is not redrawn for it. */
+  private liveUntil = 0;
   private cameraPoint = new Vector3();
   private cameraOrientation = new Matrix4();
   private halo?: Sprite;
@@ -112,7 +116,11 @@ class LocationBeacon implements LayerModule {
     context.scene.onBeforeRender = (_renderer, _scene, camera) => this.placeVisual(camera);
   }
   update() { this.context?.requestRepaint(); }
-  setIndoors(indoors: boolean) { this.indoors = indoors; this.context?.requestRepaint(); }
+  setIndoors(indoors: boolean) {
+    this.indoors = indoors;
+    this.liveUntil = Math.max(this.liveUntil, performance.now() + LIVE_AFTER_MS);
+    this.context?.requestRepaint();
+  }
   setFix(fix: LiveFix | null) {
     if (fix) {
       const now = performance.now();
@@ -126,6 +134,7 @@ class LocationBeacon implements LayerModule {
         this.target = [longitude, fix.latitude];
         this.started = now;
         this.duration = 650 + fix.accuracy * 8;
+        this.liveUntil = now + this.duration + LIVE_AFTER_MS;
       }
     } else {
       this.target = null;
@@ -224,7 +233,8 @@ class LocationBeacon implements LayerModule {
     }
     this.root.updateMatrixWorld(true);
   }
-  frame() { return this.root.visible && !this.reduced.matches ? 50 : false; }
+  // Each animation frame redraws the whole 3D map: only while the pin is actually moving.
+  frame() { return this.root.visible && !this.reduced.matches && performance.now() < this.liveUntil ? 50 : false; }
   onRemove() {
     this.root.removeFromParent();
     this.root.traverse(object => {

@@ -15,8 +15,8 @@ export function applyRunUBTrees(map: MapLibreMap, phase: RunUBPhase) {
       data: "/data/runub-forest.geojson",
       scatter: { forest: 1 / 65, wood: 1 / 65 },
       weights: { conifer: 0.8, deciduous: 0.1, birch: 0.1 },
-      minZoom: 13,
-      maxTrees: 4800,
+      minZoom: 13.5,
+      maxTrees: 2200,
     },
     {
       sourceId: "runub-urban-green-source",
@@ -26,7 +26,7 @@ export function applyRunUBTrees(map: MapLibreMap, phase: RunUBPhase) {
       scatter: { park: 1 / 220, green: 1 / 500 },
       weights: { conifer: 0.35, deciduous: 0.4, birch: 0.25 },
       minZoom: 14,
-      maxTrees: 1800,
+      maxTrees: 1400,
     },
   ] as const;
 
@@ -73,7 +73,8 @@ export function applyRunUBTrees(map: MapLibreMap, phase: RunUBPhase) {
       farCutoff: true,
       scatterSkipRatio: 0.1,
       riseMs: 0,
-      wind: { strength: 0.15, directionDeg: 250, fps: 15 },
+      // No sway: each sway frame redraws the whole 3D map, which kept phones busy while idle.
+      wind: { strength: 0, directionDeg: 250, fps: 15 },
       season: "auto",
       snow: true,
     });
