@@ -15,7 +15,7 @@ test('world themes stay synchronized through zoom, Auto, capture and style reloa
     const { map, getBuildingStats } = await import('/src/main.ts');
     return map.areTilesLoaded() && getBuildingStats()?.settled;
   }), { timeout: 90_000 }).toBe(true);
-  const treeIds = ['runub-trees', 'runub-forest-trees'];
+  const treeIds = ['runub-forest-trees'];
   await page.evaluate(async ids => {
     const { map } = await import('/src/main.ts');
     (window as any).worldSource = map.getSource('openmaptiles');
@@ -93,7 +93,7 @@ test('world themes stay synchronized through zoom, Auto, capture and style reloa
   });
   await expect.poll(() => page.evaluate(async () => {
     const { map, getBuildingStats } = await import('/src/main.ts');
-    return map.areTilesLoaded() && getBuildingStats()?.settled && !!map.getLayer('runub-trees');
+    return map.areTilesLoaded() && getBuildingStats()?.settled && !!map.getLayer('runub-forest-trees');
   }), { timeout: 90_000 }).toBe(true);
   const restored = await page.evaluate(async () => {
     const { map } = await import('/src/main.ts');
@@ -102,9 +102,9 @@ test('world themes stay synchronized through zoom, Auto, capture and style reloa
       unique: new Set(ids).size === ids.length, background: map.getPaintProperty('background', 'background-color'),
       roofOpacity: map.getPaintProperty('runub-building-roof', 'fill-extrusion-opacity'),
       // Custom layers are intentionally omitted by MapLibre's JSON serializer.
-      treeCount: ['runub-trees', 'runub-forest-trees'].filter(id => !!map.getLayer(id)).length };
+      treeCount: ['runub-forest-trees'].filter(id => !!map.getLayer(id)).length };
   });
-  expect(restored.camera).toEqual(cameraBefore); expect(restored.unique).toBe(true); expect(restored.treeCount).toBe(2);
+  expect(restored.camera).toEqual(cameraBefore); expect(restored.unique).toBe(true); expect(restored.treeCount).toBe(1);
   expect(restored.background).toBe(ENVIRONMENT_THEMES['neon-day'].ground.base);
   expect(restored.roofOpacity).toBe(1);
   await expect(page.locator('#time-day')).toHaveAttribute('aria-pressed', 'true');

@@ -36,6 +36,9 @@ type BuildingFeature = Pick<MapGeoJSONFeature, "geometry" | "properties" | "id">
 
 /** Facades are prepared this far beyond the screen edge, before they scroll in. */
 const DISCOVERY_BUFFER_PX = 256;
+/** Quiet time after the last tile arrival before facades are looked for, and the longest wait. */
+const QUEUE_QUIET_MS = 150;
+const QUEUE_MAX_MS = 600;
 /** While moving, off-screen retained facades beyond this count may be released. */
 const MOTION_RETAIN_LIMIT = 1500;
 
@@ -611,13 +614,20 @@ class BuildingArchitectureModule implements LayerModule {
     context.map.getCanvas().addEventListener("webglcontextrestored", this.restored);
   }
 
+  private queueFirst = 0;
   private queueUpdate(): void {
-    // Coalesce tile arrivals without an idle -> query -> repaint -> idle loop.
-    if (this.timer !== undefined || !this.context) return;
+    // Coalesce tile arrivals without an idle -> query -> repaint -> idle loop. Tiles of a new area
+    // arrive one by one: wait for a short quiet spell (at most QUEUE_MAX_MS) so one feature query
+    // (10-80 ms on the page's thread) covers the burst instead of one query per tile.
+    if (!this.context) return;
+    const now = performance.now();
+    if (this.timer === undefined) this.queueFirst = now;
+    else clearTimeout(this.timer);
+    const wait = Math.max(16, Math.min(QUEUE_QUIET_MS, this.queueFirst + QUEUE_MAX_MS - now));
     this.timer = setTimeout(() => {
       this.timer = undefined;
       if (this.context) this.update(viewStateOf(this.context.map));
-    }, 16);
+    }, wait);
   }
 
   update(view: ViewState): void {

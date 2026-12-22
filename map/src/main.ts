@@ -12,6 +12,7 @@ import type {
 import {
   Map,
   NavigationControl,
+  setWorkerCount,
   setWorkerUrl,
 } from "maplibre-gl";
 
@@ -26,6 +27,9 @@ import { roofOpacityExpression } from "./buildings/building-lod";
 import { applyKineticRoadTheme, installKineticRoads } from "./road-markings";
 
 setWorkerUrl(workerUrl);
+// MapLibre parses tiles in one worker outside Safari: a pan to a new area then waits on one queue.
+// Two or three (by the device's cores) parse in parallel. Must be set before the first map.
+setWorkerCount(Math.max(1, Math.min((navigator.hardwareConcurrency || 2) >= 6 ? 3 : 2, (navigator.hardwareConcurrency || 2) - 1)));
 
 // ---------------------------------------------------
 // 1. CONFIG

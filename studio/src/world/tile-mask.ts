@@ -22,6 +22,9 @@ type LngLat = [number, number];
 export interface Mask { id?: number; polygon: Polygon }
 
 let footprints: Mask[] = [];
+/** Lng/lat boxes of the hidden footprints: only tiles over one of them go through the mask. */
+let boxes: [number, number, number, number][] = [];
+let known = false;
 // Tiles wait (briefly) for the saved draft's hidden buildings, so none flashes up on a reload.
 let markReady: () => void = () => {};
 const ready = new Promise<void>((resolve) => { markReady = resolve; });
@@ -32,11 +35,32 @@ export function setMaskFootprints(next: readonly Mask[]): void {
   markReady();
   footprints = next.filter((m) => m.polygon?.[0]?.length >= 3)
     .map((m) => ({ id: m.id, polygon: m.polygon.map((ring) => ring.map(([x, y]) => [x, y] as LngLat)) }));
+  boxes = footprints.map(({ polygon }) => {
+    const xs = polygon[0].map((p) => p[0]); const ys = polygon[0].map((p) => p[1]);
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  });
+  known = true;
+}
+
+/** Whether tile z/x/y (with a small margin) covers any hidden footprint. */
+function overHidden(z: number, x: number, y: number): boolean {
+  const n = 2 ** z; const margin = 0.1;
+  const lng = (t: number) => (t / n) * 360 - 180;
+  const lat = (t: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * t) / n))) * 180) / Math.PI;
+  const west = lng(x - margin); const east = lng(x + 1 + margin);
+  const north = lat(y - margin); const south = lat(y + 1 + margin);
+  return boxes.some(([w, s2, e, nn]) => w <= east && e >= west && s2 <= north && nn >= south);
 }
 
 /** transformRequest hook: sends OpenFreeMap vector tiles through the mask. */
 export function maskTileRequest(url: string, resourceType?: string): { url: string } | undefined {
   if (resourceType === "Tile" && url.startsWith(TILE_HOST) && /\.pbf(\?|$)/.test(url)) {
+    // Once the hidden buildings are known, only the few tiles over one of them take the (slower,
+    // page-thread) masked path; every other tile loads straight in MapLibre's worker.
+    const tile = url.match(/\/(\d+)\/(\d+)\/(\d+)\.pbf/);
+    if (known && tile && !overHidden(Number(tile[1]), Number(tile[2]), Number(tile[3]))) {
+      return { url: url.replace(/[?&]studio-mask=\d+$/, "") };
+    }
     return { url: `${MASK_PROTOCOL}://${url.slice("https://".length)}` };
   }
   return undefined;

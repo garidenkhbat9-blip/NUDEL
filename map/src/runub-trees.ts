@@ -7,6 +7,8 @@ const layersByMap = new WeakMap<MapLibreMap, Map<string, TreesLayer>>();
 export function applyRunUBTrees(map: MapLibreMap, phase: RunUBPhase) {
   let existing = layersByMap.get(map);
   if (!existing) { existing = new Map(); layersByMap.set(map, existing); }
+  // Forest on the mountains only: the city's parks show no trees (by request), and the forest data
+  // has its patches inside the city cut out (public/data/runub-forest.geojson).
   const sources = [
     {
       sourceId: "runub-forest-source",
@@ -15,18 +17,12 @@ export function applyRunUBTrees(map: MapLibreMap, phase: RunUBPhase) {
       data: "/data/runub-forest.geojson",
       scatter: { forest: 1 / 65, wood: 1 / 65 },
       weights: { conifer: 0.8, deciduous: 0.1, birch: 0.1 },
-      minZoom: 13.5,
-      maxTrees: 2200,
-    },
-    {
-      sourceId: "runub-urban-green-source",
-      helperId: "runub-urban-green-source-active",
-      layerId: "runub-trees",
-      data: "/data/runub-trees.geojson",
-      scatter: { park: 1 / 220, green: 1 / 500 },
-      weights: { conifer: 0.35, deciduous: 0.4, birch: 0.25 },
-      minZoom: 14,
-      maxTrees: 1400,
+      minZoom: 15,
+      maxTrees: 2600,
+      // Close up only: from afar the nearest-N budget showed as a lone oval of trees.
+      thinBeyondM: 180,
+      // A sparser subset, so the budget reaches the view's edge instead of ending in a hard ring.
+      density: 0.3,
     },
   ] as const;
 
@@ -42,6 +38,8 @@ export function applyRunUBTrees(map: MapLibreMap, phase: RunUBPhase) {
       map.addSource(source.sourceId, {
         type: "geojson",
         data: source.data,
+        // Trees show from zoom 13.5: finer GeoJSON tiles than 14 only cost worker time.
+        maxzoom: 14,
         attribution: "© OpenStreetMap contributors",
       });
     }
@@ -51,6 +49,7 @@ export function applyRunUBTrees(map: MapLibreMap, phase: RunUBPhase) {
         id: source.helperId,
         type: "circle",
         source: source.sourceId,
+        minzoom: Math.floor(source.minZoom),
         paint: {
           "circle-radius": 1,
           "circle-opacity": 0,
@@ -64,12 +63,12 @@ export function applyRunUBTrees(map: MapLibreMap, phase: RunUBPhase) {
       sourceLayers: { points: "", polygons: "", water: "" },
       scatter: source.scatter,
       weights: source.weights,
-      density: 1,
+      density: source.density,
       minZoom: source.minZoom,
       fullDensityZoom: 15,
       maxTrees: source.maxTrees,
       lodDistanceM: 300,
-      thinBeyondM: 450,
+      thinBeyondM: source.thinBeyondM,
       farCutoff: true,
       scatterSkipRatio: 0.1,
       riseMs: 0,

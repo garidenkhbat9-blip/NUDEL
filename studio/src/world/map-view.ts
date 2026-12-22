@@ -1,4 +1,4 @@
-import { Map, addProtocol, setWorkerUrl, type AllPaintProperties, type CustomLayerInterface, type FilterSpecification } from "maplibre-gl";
+import { Map, addProtocol, setWorkerCount, setWorkerUrl, type AllPaintProperties, type CustomLayerInterface, type FilterSpecification } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "maplibre-gl/dist/maplibre-gl.css";
 
@@ -21,6 +21,8 @@ import { MASK_PROTOCOL, loadMaskedTile, maskTileRequest, maskedTilesUrl, setMask
 import { INITIAL_VIEW, UB_CENTER, effectivePhase, themeKey, type TimeChoice } from "./view-state";
 
 setWorkerUrl(workerUrl);
+// MapLibre parses tiles in one worker outside Safari: panning to a new area waits on that queue.
+setWorkerCount(Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1)));
 
 export type MapStatus =
   | { kind: "loading" }

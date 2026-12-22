@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { PbfReader } from "pbf";
 import { VectorTile, classifyRings } from "@mapbox/vector-tile";
 import { fromGeojsonVt } from "@maplibre/vt-pbf";
-import { isHidden, maskTile, maskTileRequest, maskedTilesUrl, tilesOf, toTile } from "../src/world/tile-mask";
+import { isHidden, maskTile, maskTileRequest, maskedTilesUrl, setMaskFootprints, tilesOf, toTile } from "../src/world/tile-mask";
 import type { Polygon } from "../src/world/building-pick";
 
 const Z = 14; const X = 12_057; const Y = 5_670; // a tile over central Ulaanbaatar
@@ -96,5 +96,20 @@ describe("cutting hidden buildings out of map tiles", () => {
     const p = toTile(toLngLat([1000, 1000]), Z, X, Y, EXTENT);
     expect(p.x).toBeCloseTo(1000, 3);
     expect(p.y).toBeCloseTo(1000, 3);
+  });
+});
+
+describe("which tiles take the masked path", () => {
+  it("sends only tiles over a hidden building through the mask once they are known", () => {
+    const at: [number, number] = [106.9176, 47.9189];
+    const d = 0.0002;
+    setMaskFootprints([{ polygon: [[[at[0] - d, at[1] - d], [at[0] + d, at[1] - d], [at[0] + d, at[1] + d], [at[0] - d, at[1] + d]]] }]);
+    const t = toTile(at, 14, 0, 0, 1);
+    const over = `https://tiles.openfreemap.org/planet/2025/14/${Math.floor(t.x)}/${Math.floor(t.y)}.pbf?studio-mask=3`;
+    const far = `https://tiles.openfreemap.org/planet/2025/14/${Math.floor(t.x) + 5}/${Math.floor(t.y)}.pbf?studio-mask=3`;
+    expect(maskTileRequest(over, "Tile")?.url).toBe(`studio-tiles://${over.slice("https://".length)}`);
+    expect(maskTileRequest(far, "Tile")?.url).toBe(far.replace("?studio-mask=3", ""));
+    setMaskFootprints([]);
+    expect(maskTileRequest(over, "Tile")?.url).toBe(over.replace("?studio-mask=3", ""));
   });
 });

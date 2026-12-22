@@ -58,12 +58,12 @@ function layers(p: Palette): LineLayerSpecification[] {
   for (const g of GROUPS) {
     for (const [dir, filter, w] of [["2", twoWay, g.width], ["1", oneway, g.width / 2]] as const) {
       const where = all(surface, inGroup(g), filter);
-      curbs.push({ ...base, id: `${PREFIX}curb-${g.key}-${dir}`, filter: where, layout: round, paint: {
+      curbs.push({ ...base, minzoom: 14.6, id: `${PREFIX}curb-${g.key}-${dir}`, filter: where, layout: round, paint: {
         "line-color": p.curb, "line-width": metres(w + 1.2), "line-opacity": fade(14.6, 15.4) } });
-      asphalt.push({ ...base, id: `${PREFIX}asphalt-${g.key}-${dir}`, filter: where, layout: round, paint: {
+      asphalt.push({ ...base, minzoom: 14.6, id: `${PREFIX}asphalt-${g.key}-${dir}`, filter: where, layout: round, paint: {
         "line-color": p.asphalt, "line-width": metres(w), "line-opacity": fade(14.6, 15.4) } });
       // Two edge lines just inside the kerbs (a line with a gap draws both sides).
-      paint.push({ ...base, id: `${PREFIX}edge-${g.key}-${dir}`, filter: where, layout: { "line-join": "round" }, paint: {
+      paint.push({ ...base, minzoom: 15.8, id: `${PREFIX}edge-${g.key}-${dir}`, filter: where, layout: { "line-join": "round" }, paint: {
         "line-color": p.edge, "line-width": stripe, "line-gap-width": metres(w - 1), "line-opacity": fade(15.8, 16.6, 0.7) } });
     }
     const lane = g.width / 2 / g.lanesPerDirection;
@@ -71,19 +71,19 @@ function layers(p: Palette): LineLayerSpecification[] {
     const one = all(surface, inGroup(g), oneway);
     if (g.lanesPerDirection > 1) {
       // Dashed dividers between lanes going the same way, and a double gold line between directions.
-      paint.push({ ...base, id: `${PREFIX}lanes-${g.key}`, filter: two, layout: { "line-join": "round" }, paint: {
+      paint.push({ ...base, minzoom: 15.8, id: `${PREFIX}lanes-${g.key}`, filter: two, layout: { "line-join": "round" }, paint: {
         "line-color": p.lane, "line-width": stripe, "line-gap-width": metres(lane * 2), "line-dasharray": dash,
         "line-blur": p.glow, "line-opacity": fade(15.8, 16.6, 0.9) } });
-      paint.push({ ...base, id: `${PREFIX}median-${g.key}`, filter: two, layout: { "line-join": "round" }, paint: {
+      paint.push({ ...base, minzoom: 15.8, id: `${PREFIX}median-${g.key}`, filter: two, layout: { "line-join": "round" }, paint: {
         "line-color": p.median, "line-width": stripe, "line-gap-width": metres(0.3),
         "line-blur": p.glow * 0.6, "line-opacity": fade(15.8, 16.6, 0.95) } });
       // One carriageway of a divided road: a dashed divider between its lanes.
-      paint.push({ ...base, id: `${PREFIX}oneway-${g.key}`, filter: one, layout: { "line-join": "round" }, paint: {
+      paint.push({ ...base, minzoom: 15.8, id: `${PREFIX}oneway-${g.key}`, filter: one, layout: { "line-join": "round" }, paint: {
         "line-color": p.lane, "line-width": stripe, "line-dasharray": dash,
         "line-blur": p.glow, "line-opacity": fade(15.8, 16.6, 0.9) } });
     } else {
       // Two-lane street: a single dashed centre line.
-      paint.push({ ...base, id: `${PREFIX}centre-${g.key}`, filter: two, layout: { "line-join": "round" }, paint: {
+      paint.push({ ...base, minzoom: 15.8, id: `${PREFIX}centre-${g.key}`, filter: two, layout: { "line-join": "round" }, paint: {
         "line-color": p.median, "line-width": stripe, "line-dasharray": dash,
         "line-blur": p.glow * 0.6, "line-opacity": fade(15.8, 16.6, 0.85) } });
     }

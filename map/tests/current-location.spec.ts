@@ -41,7 +41,7 @@ test('bridge beacon anchors, moves smoothly, centers once, survives style reload
     return { visible: module?.root.visible, target: module?.target,
       center: map.getCenter().toArray(), moving: map.isMoving(),
       local: module?.root.position.toArray(), scale: module?.root.scale.x,
-      buildings: !!map.getLayer('runub-building-base'), trees: !!map.getLayer('runub-trees') };
+      buildings: !!map.getLayer('runub-building-base'), trees: !!map.getLayer('runub-forest-trees') };
   });
   await send(fix());
   await expect.poll(async () => (await position()).visible).toBe(true);

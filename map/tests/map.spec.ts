@@ -72,7 +72,7 @@ test('buildings survive camera changes, theme changes, and enhancement removal',
   await page.evaluate(async () => {
     const { map } = await import('/src/main.ts');
     (window as any).originalSource = map.getSource('openmaptiles');
-    (window as any).originalTrees = map.getLayer('runub-trees');
+    (window as any).originalTrees = map.getLayer('runub-forest-trees');
   });
   await expect.poll(() => page.evaluate(async () => {
     const { getBuildingStats } = await import('/src/main.ts');
@@ -89,7 +89,7 @@ test('buildings survive camera changes, theme changes, and enhancement removal',
         return {
           count: map.queryRenderedFeatures({ layers: ['runub-building-base'] }).length,
           sourceStable: (window as any).originalSource === map.getSource('openmaptiles'),
-          treesStable: (window as any).originalTrees === map.getLayer('runub-trees'),
+          treesStable: (window as any).originalTrees === map.getLayer('runub-forest-trees'),
           opacity: map.getPaintProperty('runub-building-base', 'fill-extrusion-opacity'),
           roofOpacity: map.getPaintProperty('runub-building-roof', 'fill-extrusion-opacity'),
           roofBase: JSON.stringify(map.getPaintProperty('runub-building-roof', 'fill-extrusion-base')),
