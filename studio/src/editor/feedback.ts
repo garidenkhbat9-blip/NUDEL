@@ -27,14 +27,14 @@ export class Toasts {
 }
 
 /** Promise-based confirmation using the native <dialog> (focus trap and Esc for free). */
-export function confirmDialog(dialog: HTMLDialogElement, { title, body, confirm }: { title: string; body: string; confirm: string }): Promise<boolean> {
+export function confirmDialog(dialog: HTMLDialogElement, { title, body, confirm, tone = "danger" }: { title: string; body: string; confirm: string; tone?: "danger" | "primary" }): Promise<boolean> {
   dialog.replaceChildren(
     h("form", { class: "dialog-card", method: "dialog" },
       h("h2", { class: "dialog-title", text: title, attrs: { id: "dialog-title" } }),
       h("p", { class: "dialog-body", text: body }),
       h("div", { class: "dialog-actions" },
         h("button", { class: "btn btn-ghost", type: "submit", value: "cancel", text: "Болих", attrs: { autofocus: true } }),
-        h("button", { class: "btn btn-danger", type: "submit", value: "confirm", text: confirm }),
+        h("button", { class: `btn btn-${tone}`, type: "submit", value: "confirm", text: confirm }),
       ),
     ),
   );

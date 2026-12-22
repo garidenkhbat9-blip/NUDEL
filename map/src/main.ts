@@ -4,6 +4,7 @@ import { applyEnvironmentLighting } from "./environment-lighting";
 import { installCurrentLocation } from "./current-location";
 import { installTerritory } from "./territory-layer";
 import { installViewportBridge } from "./viewport-bridge";
+import { installPublishedWorld } from "./published-world";
 import type {
   AllPaintProperties,
 } from "maplibre-gl";
@@ -140,6 +141,8 @@ export const map = new Map({
   },
   canvasContextAttributes: { antialias: true },
 });
+// The world published from NUDEL World Studio: set up before any building tile is requested.
+installPublishedWorld(map);
 
 const attribution = map.getContainer().querySelector<HTMLDetailsElement>(".maplibregl-ctrl-attrib");
 if (attribution) {

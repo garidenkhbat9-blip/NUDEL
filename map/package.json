@@ -22,9 +22,12 @@
     "wrangler": "^4.176.0"
   },
   "dependencies": {
+    "@mapbox/vector-tile": "^3.0.0",
+    "@maplibre/vt-pbf": "^4.3.5",
     "h3-js": "^4.5.0",
     "maplibre-gl": "^6.15.0",
     "maplibre-landmarks": "^0.6.0",
+    "pbf": "^5.2.1",
     "three": "^0.186.1"
   }
 }

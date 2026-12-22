@@ -16,6 +16,7 @@ import { defaultModuleSettings, moduleById } from "./world/modules/registry";
 import type { AssetMeta } from "./world/objects/model";
 import { h } from "./editor/dom";
 import { installCurrentLocation } from "@nudel/map/current-location";
+import { Publisher } from "./editor/publish";
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -155,6 +156,7 @@ async function startEditor() {
   });
   layer.onModuleSize = (assetId, size) => modulesTab.rememberSize(assetId, size);
   const routes = new RouteEditor(state, toasts);
+  new Publisher({ state, storage, toasts, dialog }, $("#publish"), $("#publish-note"));
   routes.onChange(() => layer.setRouteEditing(routes.editing !== null));
   const inspector = new Inspector({
     root: $("#object-panel"), empty: $("#inspector-empty"), state,

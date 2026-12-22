@@ -443,3 +443,10 @@ input[type="range"] { width: 100%; accent-color: var(--cyan); min-height: 28px; 
 .fit-box { display: grid; gap: 10px; }
 .fit-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .fit-actions .btn { flex: 1 1 auto; justify-content: center; }
+
+/* Publish: the push commands to copy. */
+.dialog-code {
+  margin: 0; padding: 12px 14px; border-radius: 10px; overflow-x: auto;
+  background: color-mix(in srgb, var(--muted) 12%, transparent); font: 500 12.5px/1.6 ui-monospace, "Cascadia Code", Consolas, monospace;
+  white-space: pre; user-select: all;
+}
