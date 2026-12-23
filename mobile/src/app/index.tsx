@@ -1,59 +1,46 @@
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useEquippedRunner } from '@/characters/equipped';
 import {
-  FeedEmpty, FeedItem, FeedLabel, HomeHeader, ProgressStrip, type Runner,
+  FeedEmpty, HomeHeader, LastRunCard, RunBanner, RunRow, TerritoryCard, TrendCards, WeekCard, type Runner,
 } from '@/components/home/home-cards';
+import { BAR_RISE, Card } from '@/components/ui/stride';
+import { buildTrends, greeting } from '@/stats/trend-stats';
 import { useHomeStats } from '@/stats/use-home-stats';
 import { useProfileStats } from '@/stats/use-profile-stats';
-import { space, surface } from '@/theme/tokens';
+import { stride } from '@/theme/tokens';
 
-/** The bottom bar's Start hexagon rises this far over the screen. */
-const BAR_RISE = 30;
-/** Home shows the recent run; the whole history lives on the profile. */
-const FEED_LIMIT = 20;
+/** Home shows the recent runs; the whole history lives on the profile. */
+const FEED_LIMIT = 6;
 
 /**
- * Home is an activity screen: who you are, how the week is going, then the
- * runs themselves. Every row is this phone's own recorded run — there is no
- * server and no other runners yet, so nothing here is borrowed or invented.
+ * Every number here comes from this phone's own recorded runs — there are no
+ * friends, coins or club results yet, so nothing is borrowed or invented.
  */
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const { stats } = useHomeStats();
-  const { stats: profile, routes } = useProfileStats();
+  const { stats: profile, routes, now } = useProfileStats();
   const equipped = useEquippedRunner();
-  const runner: Runner = { name: equipped.name ?? 'Та', portrait: equipped.portrait ?? null };
-  const feed = profile.runs.slice(0, FEED_LIMIT);
+  const runner: Runner = { name: equipped.name ?? 'Гүйгч', portrait: equipped.portrait ?? null };
+  const [last, ...earlier] = profile.runs.slice(0, FEED_LIMIT);
 
   return <ScrollView
-    style={styles.screen}
-    contentContainerStyle={[styles.content, {
-      paddingTop: insets.top + space.md,
-      paddingBottom: space.lg + BAR_RISE,
-      paddingLeft: insets.left + 20,
-      paddingRight: insets.right + 20,
-    }]}
+    style={{ flex: 1, backgroundColor: stride.canvas }}
+    contentContainerStyle={{
+      gap: 14, paddingTop: insets.top + 10, paddingBottom: 32 + BAR_RISE,
+      paddingLeft: insets.left + 16, paddingRight: insets.right + 16,
+    }}
     showsVerticalScrollIndicator={false}
   >
-    <HomeHeader dateLabel={stats.dateLabel} runner={runner} />
-    <ProgressStrip
-      week={stats.week}
-      goal={stats.goal}
-      territoryTotal={stats.territoryTotal}
-      territoryThisWeek={stats.territoryThisWeek}
-    />
-    <FeedLabel count={profile.runCount} />
-    {feed.length === 0
-      ? <FeedEmpty />
-      : <View style={styles.feed}>
-        {feed.map(run => <FeedItem key={run.id} run={run} route={routes.get(run.id)} runner={runner} />)}
-      </View>}
+    <HomeHeader hello={greeting(now)} dateLabel={stats.dateLabel} runner={runner} />
+    <WeekCard week={stats.week} goal={stats.goal} />
+    <RunBanner />
+    <TrendCards trends={buildTrends(profile.runs, now)} pace={stats.paceSecondsPerKm} />
+    <TerritoryCard total={stats.territoryTotal} fresh={stats.territoryThisWeek} />
+    {last ? <LastRunCard run={last} route={routes.get(last.id)} /> : <FeedEmpty />}
+    {earlier.length > 0 && <Card style={{ padding: 0, overflow: 'hidden' }}>
+      {earlier.map((run, index) => <RunRow key={run.id} run={run} route={routes.get(run.id)} first={index === 0} />)}
+    </Card>}
   </ScrollView>;
 }
-
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: surface.page },
-  content: { gap: space.md },
-  feed: { gap: space.sm + 4 },
-});

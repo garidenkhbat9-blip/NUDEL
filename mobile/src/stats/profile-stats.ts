@@ -15,7 +15,7 @@ export type ProfileStats = {
   since: string;
   badges: Badge[];
   runs: {
-    id: string; title: string; when: string; meters: number;
+    id: string; startedAt: number; title: string; when: string; meters: number;
     seconds: number; paceSecondsPerKm: number | null; fresh: number | null;
   }[];
 };
@@ -65,6 +65,7 @@ export function buildProfileStats(source: { runs: readonly ProfileRun[]; territo
     badges: computeBadges({ runCount: runs.length, totalMeters, longestStreakDays, territoryTotal }),
     runs: runs.map(run => ({
       id: run.id,
+      startedAt: run.started_at,
       title: runTitleUB(run.started_at),
       when: relativeDay(run.started_at, now),
       meters: run.distance,

@@ -1,19 +1,21 @@
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
-import { Action, Body, Label } from '@/components/ui/primitives';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { Button } from '@/components/ui/stride';
 import { Icon } from '@/components/ui/icon';
-import { palette } from '@/theme/tokens';
+import { stride, type } from '@/theme/tokens';
 
 export function MapStatus({ error, onRetry }: { error?: string; onRetry?: () => void }) {
   return <View style={styles.overlay} accessibilityLiveRegion="polite">
-    {error ? <Icon name="world" size={38} color={palette.mint} /> : <ActivityIndicator size="small" color={palette.mint} />}
-    <Label dark style={{ color: palette.pearl }}>{error ? 'YOUR WORLD IS STILL HERE.' : 'OPENING YOUR WORLD'}</Label>
-    <Body dark style={{ textAlign: 'center' }}>{error ? 'The city couldn’t connect. Check your connection and try again.' : 'A little city. A world of possibility.'}</Body>
+    {error ? <Icon name="world" size={34} color={stride.blue} /> : <ActivityIndicator size="small" color={stride.blue} />}
+    <Text style={styles.title}>{error ? 'Газрын зураг нээгдсэнгүй' : 'Газрын зургийг нээж байна'}</Text>
+    {!!error && <Text style={styles.body}>Интернэт холболтоо шалгаад дахин оролдоно уу.</Text>}
     {/* The WebView's own reason (e.g. net::ERR_NAME_NOT_RESOLVED, HTTP 503), so a failure can be diagnosed. */}
-    {!!error && <Body dark selectable style={styles.detail}>{error}</Body>}
-    {error && onRetry && <Action tone="mint" icon="refresh" onPress={onRetry}>Try again</Action>}
+    {!!error && <Text selectable style={styles.detail}>{error}</Text>}
+    {!!error && onRetry && <Button label="Дахин оролдох" icon="refresh" onPress={onRetry} />}
   </View>;
 }
 const styles = StyleSheet.create({
-  overlay: { ...StyleSheet.absoluteFill, backgroundColor: palette.midnight, justifyContent: 'center', alignItems: 'center', padding: 30, gap: 18 },
-  detail: { textAlign: 'center', fontSize: 12, lineHeight: 16, opacity: .6 },
+  overlay: { ...StyleSheet.absoluteFill, backgroundColor: stride.track, justifyContent: 'center', alignItems: 'center', padding: 24, gap: 12 },
+  title: { fontFamily: type.textBold, fontSize: 15, lineHeight: 20, color: stride.ink, textAlign: 'center' },
+  body: { fontFamily: type.textRegular, fontSize: 13, lineHeight: 19, color: stride.muted, textAlign: 'center' },
+  detail: { fontFamily: type.textRegular, fontSize: 12, lineHeight: 16, color: stride.faint, textAlign: 'center' },
 });

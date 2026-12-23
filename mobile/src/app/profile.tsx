@@ -1,146 +1,155 @@
 import { router } from 'expo-router';
-import { Image } from 'expo-image';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Path, Polygon } from 'react-native-svg';
 import { useEquippedRunner } from '@/characters/equipped';
-import { Icon } from '@/components/ui/icon';
-import { formatKm, routeThumbnailPath } from '@/stats/home-stats';
+import { RunRow } from '@/components/home/home-cards';
+import { Icon, type IconName } from '@/components/ui/icon';
+import { BAR_RISE, Button, Card, Display, Metric, RingAvatar, RoundButton, ScreenHeader } from '@/components/ui/stride';
+import type { Badge } from '@/stats/badges';
+import { formatKm, formatPace } from '@/stats/home-stats';
+import { buildTrends } from '@/stats/trend-stats';
 import { useProfileStats } from '@/stats/use-profile-stats';
 import { useCloudSyncLabel } from '@/sync/use-cloud-sync';
-import { palette, type } from '@/theme/tokens';
+import { stride, type } from '@/theme/tokens';
 
-/** The bottom bar's Start hexagon rises this far over the screen. */
-const BAR_RISE = 30;
-const HEX_W = 40;
-const HEX_H = 36;
-const hexPoints = [[10, 1], [30, 1], [HEX_W - 1, HEX_H / 2], [30, HEX_H - 1], [10, HEX_H - 1], [1, HEX_H / 2]]
-  .map(point => point.join(',')).join(' ');
+const badgeIcons: Record<Badge['id'], IconName> = {
+  'first-run': 'medal', 'fifty-km': 'route', 'seven-day-streak': 'flame', 'hundred-cells': 'flag',
+};
 
-function Total({ label, value, unit, background, ink }: { label: string; value: string; unit?: string; background: string; ink: string }) {
-  return <View style={[styles.total, { backgroundColor: background }]} accessible accessibilityLabel={`${label}: ${value}${unit ? ` ${unit}` : ''}`}>
-    <Text style={[styles.totalLabel, { color: ink }]} numberOfLines={1}>{label}</Text>
-    <View style={styles.inline}>
-      <Text style={[styles.totalValue, { color: ink }]} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.1}>{value}</Text>
-      {!!unit && <Text style={[styles.totalUnit, { color: ink }]}>{unit}</Text>}
-    </View>
+function Total({ label, value, unit }: { label: string; value: string; unit?: string }) {
+  return <View style={{ flex: 1, minWidth: 0, gap: 2 }} accessible accessibilityLabel={`${label}: ${value}${unit ? ` ${unit}` : ''}`}>
+    <Metric value={value} unit={unit} size={20} />
+    <Text style={styles.small} numberOfLines={1}>{label}</Text>
   </View>;
 }
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const equipped = useEquippedRunner();
-  const { stats, routes } = useProfileStats();
+  const { stats, routes, now } = useProfileStats();
+  const trends = buildTrends(stats.runs, now);
+  const { calendar } = trends;
   const earned = stats.badges.filter(badge => badge.earned).length;
   const cloud = useCloudSyncLabel();
 
+  function share() {
+    void Share.share({ message: `NUDEL: нийт ${formatKm(stats.totalMeters)} км, ${stats.runCount} гүйлт, ${stats.territoryTotal} нутаг` }).catch(() => undefined);
+  }
+
   return <ScrollView
-    style={styles.screen}
-    contentContainerStyle={[styles.content, {
-      paddingTop: insets.top + 24, paddingBottom: 24 + BAR_RISE,
-      paddingLeft: insets.left + 20, paddingRight: insets.right + 20,
-    }]}
+    style={{ flex: 1, backgroundColor: stride.canvas }}
+    contentContainerStyle={{
+      gap: 14, paddingTop: insets.top + 6, paddingBottom: 32 + BAR_RISE,
+      paddingLeft: insets.left + 16, paddingRight: insets.right + 16,
+    }}
     showsVerticalScrollIndicator={false}
   >
-    <View style={styles.header}>
-      <View style={styles.avatar}>
-        {equipped.portrait
-          ? <Image source={{ uri: equipped.portrait }} contentFit="contain" style={styles.avatarImage} accessible={false} />
-          : <Icon name="profile" size={28} color={palette.muted} />}
-      </View>
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <Text style={styles.name} numberOfLines={1} maxFontSizeMultiplier={1.3}>{equipped.name ?? 'Зочин гүйгч'}</Text>
-        <Text style={styles.since} numberOfLines={1} maxFontSizeMultiplier={1.3}>{stats.since}</Text>
+    <ScreenHeader title="ПРОФАЙЛ" />
+
+    <View style={styles.who}>
+      <RingAvatar portrait={equipped.portrait ?? null} size={96} ring={4} />
+      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+        <Display size={30} style={{ lineHeight: 38 }}>{(equipped.name ?? 'Зочин гүйгч').toUpperCase()}</Display>
+        <Text style={styles.small} maxFontSizeMultiplier={1.2}>{stats.since}</Text>
+        <View style={styles.actions}>
+          <Button label="Дүр солих" icon="swap" tone="outline" onPress={() => router.navigate('/runner')} style={styles.change} />
+          {stats.runCount > 0 && <RoundButton icon="share" label="Амжилтаа хуваалцах" onPress={share} style={styles.share} />}
+        </View>
       </View>
     </View>
 
-    <View style={styles.grid}>
-      <Total label="Нийт зай" value={formatKm(stats.totalMeters)} unit="км" background={palette.mist} ink={palette.greenInk} />
-      <Total label="Гүйлт" value={String(stats.runCount)} background={palette.lavender} ink={palette.violetInk} />
-      <Total label="Нутаг" value={String(stats.territoryTotal)} background={palette.sand} ink={palette.coralInk} />
-      <Total label="Хамгийн урт" value={formatKm(stats.longestMeters)} unit="км" background={palette.sage} ink={palette.greenInk} />
-    </View>
+    <Card style={{ gap: 14 }}>
+      <View style={styles.cardHead}><Icon name="trophy" size={20} /><Display size={20}>НИЙТ ҮЗҮҮЛЭЛТ</Display></View>
+      <View style={styles.totals}>
+        <Total label="Нийт зай" value={formatKm(stats.totalMeters)} unit="км" />
+        <View style={styles.rule} />
+        <Total label="Гүйлт" value={String(stats.runCount)} />
+        <View style={styles.rule} />
+        <Total label="Нутаг" value={String(stats.territoryTotal)} />
+      </View>
+    </Card>
 
-    <View style={styles.badges}>
-      <View style={styles.badgesTop}>
-        <Text style={styles.cardTitle}>Шагнал</Text>
+    <Card style={{ gap: 12 }}>
+      <View style={styles.between}>
+        <Display size={20}>ТЭМДЭГ, АМЖИЛТ</Display>
         <Text style={styles.count}>{earned}/{stats.badges.length}</Text>
       </View>
-      <View style={styles.badgeRow}>
-        {stats.badges.map(badge => <View key={badge.id} style={styles.badge} accessible
+      <View style={styles.badges}>
+        {stats.badges.map(badge => <View key={badge.id} style={[styles.badge, badge.earned && styles.badgeOn]} accessible
           accessibilityLabel={`${badge.label}: ${badge.earned ? 'авсан' : 'аваагүй'}`}>
-          <Svg width={HEX_W} height={HEX_H}>
-            {badge.earned
-              ? <Polygon points={hexPoints} fill={badge.tone === 'gold' ? palette.gold : palette.mint} />
-              : <Polygon points={hexPoints} fill="none" stroke={palette.muted} strokeWidth={1.5} strokeDasharray="4 3" />}
-          </Svg>
-          <Text style={[styles.badgeLabel, !badge.earned && { color: palette.muted }]} numberOfLines={2}>{badge.label}</Text>
+          <Icon name={badge.earned ? badgeIcons[badge.id] : 'lock'} size={18} color={badge.earned ? stride.blueDeep : stride.faint} />
+          <Text style={[styles.badgeText, !badge.earned && { color: stride.faint }]} numberOfLines={2} maxFontSizeMultiplier={1.1}>{badge.label}</Text>
         </View>)}
       </View>
-    </View>
+    </Card>
 
-    <View style={styles.listHead}>
-      <Text style={styles.cardTitle}>Бүх гүйлт</Text>
-      <Text style={styles.count}>{stats.runCount}</Text>
-    </View>
-    {!stats.runs.length && <Text style={styles.empty}>Гүйлт хийгдээгүй байна. Эхний гүйлтээ хийж нутгаа эзэлээрэй.</Text>}
-    {stats.runs.map(item => {
-      const path = routeThumbnailPath(routes.get(item.id) ?? [], 40, 7);
-      return <Pressable key={item.id} accessibilityRole="button" accessibilityHint="Гүйлтийн дэлгэрэнгүйг нээнэ"
-        onPress={() => router.navigate({ pathname: '/run', params: { runId: item.id } })}
-        style={({ pressed }) => [styles.run, pressed && { opacity: 0.7 }]}>
-        <View style={styles.thumb}>
-          {path
-            ? <Svg width={40} height={40}><Path d={path} stroke={palette.mint} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" fill="none" /></Svg>
-            : <View style={styles.dot} />}
+    <Card style={{ gap: 14 }}>
+      <View style={styles.between}>
+        <Display size={20}>ИДЭВХИЙН ЦУВРАЛ</Display>
+        <Text style={styles.small}>Хамгийн урт {stats.longestStreakDays} өдөр</Text>
+      </View>
+      <View style={styles.streak}>
+        <View style={{ gap: 2 }}>
+          <View style={styles.cardHead}><Metric value={String(trends.streakDays)} size={34} /><Icon name="flame" size={24} color={trends.streakDays ? stride.blue : stride.idle} /></View>
+          <Text style={styles.small}>өдөр дараалан</Text>
         </View>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={styles.runTitle} numberOfLines={1}>{item.title}</Text>
-          <Text style={styles.runDate} numberOfLines={1}>{item.when}</Text>
+        <View style={{ flex: 1, gap: 8 }} accessible accessibilityLabel={`${calendar.title}: ${calendar.active} өдөр гүйсэн`}>
+          <Text style={styles.month}>{calendar.title}</Text>
+          <View style={styles.dots}>
+            {calendar.days.map(day => <View key={day.day} style={[styles.dot, day.future && { backgroundColor: stride.wash },
+              day.ran && { backgroundColor: day.day % 2 ? stride.mint : stride.blue }, day.today && styles.dotToday]} />)}
+          </View>
         </View>
-        <View style={{ alignItems: 'flex-end' }}>
-          <Text style={styles.runKm}>{formatKm(item.meters)} <Text style={styles.runUnit}>км</Text></Text>
-          {item.fresh !== null && <Text style={styles.runFresh}>+{item.fresh} нутаг</Text>}
+      </View>
+    </Card>
+
+    <Card style={{ gap: 12 }}>
+      <Display size={20}>ХУВИЙН ДЭЭД АМЖИЛТ</Display>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <View style={styles.best}>
+          <Text style={styles.bestLabel} numberOfLines={1}>Хамгийн урт</Text>
+          <Metric value={stats.longestMeters > 0 ? formatKm(stats.longestMeters) : '—'} unit={stats.longestMeters > 0 ? 'км' : undefined} size={22} />
         </View>
-      </Pressable>;
-    })}
-    {cloud && <Text style={styles.cloud} maxFontSizeMultiplier={1.3}>{cloud}</Text>}
+        <View style={styles.best}>
+          <Text style={styles.bestLabel} numberOfLines={1}>Хамгийн хурдан</Text>
+          <Metric value={formatPace(trends.bestPace)} unit={trends.bestPace ? '/км' : undefined} size={22} />
+        </View>
+      </View>
+    </Card>
+
+    <Card style={{ padding: 0, overflow: 'hidden' }}>
+      <View style={[styles.between, { padding: 16, paddingBottom: 8 }]}>
+        <Display size={20}>БҮХ ГҮЙЛТ</Display>
+        <Text style={styles.count}>{stats.runCount}</Text>
+      </View>
+      {stats.runs.length
+        ? stats.runs.map((run, index) => <RunRow key={run.id} run={run} route={routes.get(run.id)} first={index === 0} />)
+        : <Text style={[styles.small, { padding: 16, paddingTop: 0 }]}>Гүйлт хийгдээгүй байна. Эхний гүйлтээ хийж нутгаа эзэлээрэй.</Text>}
+    </Card>
+    {cloud && <Text style={[styles.small, { textAlign: 'center' }]} maxFontSizeMultiplier={1.3}>{cloud}</Text>}
   </ScrollView>;
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: palette.pearl },
-  content: { gap: 12 },
-  inline: { flexDirection: 'row', alignItems: 'baseline', gap: 4 },
-  header: { height: 64, flexDirection: 'row', alignItems: 'center', gap: 14 },
-  avatar: { width: 64, height: 64, borderRadius: 32, backgroundColor: palette.mist, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  avatarImage: { width: 56, height: 64 },
-  name: { fontFamily: type.textBold, fontSize: 22, lineHeight: 28, color: palette.ink },
-  since: { fontFamily: type.textRegular, fontSize: 13, lineHeight: 18, color: palette.muted },
-
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  total: { flexBasis: '45%', flexGrow: 1, height: 76, borderRadius: 20, paddingHorizontal: 16, justifyContent: 'center', gap: 2 },
-  totalLabel: { fontFamily: type.textMedium, fontSize: 12, lineHeight: 16 },
-  totalValue: { fontFamily: type.number, fontSize: 26, lineHeight: 32, letterSpacing: -0.5, flexShrink: 1 },
-  totalUnit: { fontFamily: type.textMedium, fontSize: 13 },
-
-  badges: { height: 126, borderRadius: 24, backgroundColor: palette.white, borderWidth: 1, borderColor: palette.line, paddingHorizontal: 16, paddingVertical: 14, justifyContent: 'space-between' },
-  badgesTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  cardTitle: { fontFamily: type.textSemibold, fontSize: 15, lineHeight: 20, color: palette.ink },
-  count: { fontFamily: type.number, fontSize: 15, color: palette.muted },
-  badgeRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  badge: { flex: 1, alignItems: 'center', gap: 4 },
-  badgeLabel: { fontFamily: type.textMedium, fontSize: 11, lineHeight: 14, color: palette.ink, textAlign: 'center' },
-
-  listHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 },
-  empty: { fontFamily: type.textRegular, fontSize: 13, lineHeight: 19, color: palette.muted },
-  cloud: { fontFamily: type.textRegular, fontSize: 13, lineHeight: 18, color: palette.muted, textAlign: 'center', marginTop: 8 },
-  run: { height: 56, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  thumb: { width: 40, height: 40, borderRadius: 12, backgroundColor: palette.midnight, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: palette.mint },
-  runTitle: { fontFamily: type.textSemibold, fontSize: 14, lineHeight: 19, color: palette.ink },
-  runDate: { fontFamily: type.textRegular, fontSize: 12, lineHeight: 16, color: palette.muted },
-  runKm: { fontFamily: type.number, fontSize: 15, color: palette.ink },
-  runUnit: { fontFamily: type.textMedium, fontSize: 12, color: palette.muted },
-  runFresh: { fontFamily: type.textMedium, fontSize: 12, lineHeight: 16, color: palette.greenInk },
+  small: { fontFamily: type.textRegular, fontSize: 13, lineHeight: 18, color: stride.muted },
+  who: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
+  change: { minHeight: 48, borderRadius: 24, paddingHorizontal: 16 },
+  share: { backgroundColor: stride.card, borderWidth: 1, borderColor: stride.line },
+  cardHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  count: { fontFamily: type.metric, fontSize: 14, color: stride.muted },
+  totals: { flexDirection: 'row', gap: 12 },
+  rule: { width: 1, backgroundColor: stride.line },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  badge: { flexBasis: '46%', flexGrow: 1, minHeight: 44, borderRadius: 22, borderWidth: 1, borderColor: stride.line, backgroundColor: stride.canvas, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  badgeOn: { backgroundColor: stride.blueWash, borderColor: stride.halo },
+  badgeText: { flexShrink: 1, fontFamily: type.textSemibold, fontSize: 12, lineHeight: 16, color: stride.ink },
+  streak: { flexDirection: 'row', gap: 20 },
+  month: { fontFamily: type.textBold, fontSize: 13, lineHeight: 18, color: stride.ink },
+  dots: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  dot: { width: 13, height: 13, borderRadius: 5, backgroundColor: stride.line },
+  dotToday: { borderWidth: 2, borderColor: stride.ink },
+  best: { flex: 1, minWidth: 0, borderRadius: 16, borderWidth: 1, borderColor: stride.line, backgroundColor: stride.wash, padding: 12, gap: 4 },
+  bestLabel: { fontFamily: type.textSemibold, fontSize: 13, lineHeight: 18, color: stride.muted },
 });

@@ -4,7 +4,7 @@ import { useFonts, SpaceGrotesk_400Regular, SpaceGrotesk_500Medium, SpaceGrotesk
 import { GolosText_400Regular, GolosText_500Medium, GolosText_600SemiBold, GolosText_700Bold } from '@expo-google-fonts/golos-text';
 import * as SplashScreen from 'expo-splash-screen';
 import AppTabs from '@/components/app-tabs';
-import { palette } from '@/theme/tokens';
+import { stride } from '@/theme/tokens';
 import '@/location/background-location-task';
 import { startCloudSync } from '@/sync/activity-sync';
 
@@ -14,6 +14,8 @@ export default function RootLayout() {
   const [loaded, error] = useFonts({
     SpaceGrotesk_400Regular, SpaceGrotesk_500Medium, SpaceGrotesk_700Bold,
     GolosText_400Regular, GolosText_500Medium, GolosText_600SemiBold, GolosText_700Bold,
+    Oswald_700Bold: require('../../assets/fonts/Oswald_700Bold.ttf'),
+    Lexend_700Bold: require('../../assets/fonts/Lexend_700Bold.ttf'),
   });
   useEffect(() => { if (loaded || error) SplashScreen.hideAsync().catch(() => {}); }, [loaded, error]);
   // Runs are recorded only in the mobile app, so the web build never signs in.
@@ -24,6 +26,6 @@ export default function RootLayout() {
   return <View style={styles.canvas}><View style={styles.app}><AppTabs /></View></View>;
 }
 const styles = StyleSheet.create({
-  canvas: { flex: 1, backgroundColor: '#DEE7E3' },
-  app: { flex: 1, width: '100%', maxWidth: 620, alignSelf: 'center', overflow: 'hidden', backgroundColor: palette.pearl },
+  canvas: { flex: 1, backgroundColor: stride.track },
+  app: { flex: 1, width: '100%', maxWidth: 620, alignSelf: 'center', overflow: 'hidden', backgroundColor: stride.canvas },
 });

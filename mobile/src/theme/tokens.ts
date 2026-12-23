@@ -19,6 +19,8 @@ export const type = {
   bold: 'SpaceGrotesk_700Bold', number: 'SpaceGrotesk_700Bold',
   textRegular: 'GolosText_400Regular', textMedium: 'GolosText_500Medium',
   textSemibold: 'GolosText_600SemiBold', textBold: 'GolosText_700Bold',
+  /** Stitch загвар: том гарчиг (Ө/Ү-тэй) ба зөвхөн тоо, латин тэмдэгт. */
+  display: 'Oswald_700Bold', metric: 'Lexend_700Bold',
 } as const;
 
 /** A palette colour at the given opacity, e.g. alpha(palette.midnight, 0.88). */
@@ -73,4 +75,12 @@ export const metric = {
   hero: { fontSize: 56, lineHeight: 62, letterSpacing: -2.4 },
   large: { fontSize: 32, lineHeight: 38, letterSpacing: -1 },
   small: { fontSize: 20, lineHeight: 26, letterSpacing: -0.4 },
+} as const;
+
+/** Stitch загварын өнгө (2026-12-23). Нүүр, Эрэмбэ, Гүйлт, Дүр, Профайл дэлгэц эндээс авна. */
+export const stride = {
+  canvas: '#F8FAFC', card: '#FFFFFF', ink: '#121417', muted: '#475569', faint: '#64748B',
+  line: '#E2E8F0', track: '#EDF2F7', wash: '#F1F5F9', idle: '#CBD5E1',
+  blue: '#0066FF', blueDeep: '#0050CB', blueWash: '#E5EFFF', halo: '#B3D1FF',
+  mint: '#00E599', green: '#006C46', greenWash: '#D1FAE5', danger: '#B3261E', dangerWash: '#FDECEA',
 } as const;

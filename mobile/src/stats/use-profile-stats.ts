@@ -10,6 +10,8 @@ type Route = { latitude: number; longitude: number }[];
 export function useProfileStats() {
   const active = useScreenActive();
   const [stats, setStats] = useState<ProfileStats>(() => buildProfileStats({ runs: [], territoryTotal: 0 }, Date.now()));
+  /** When the numbers were read; dates on screen are relative to it. */
+  const [now, setNow] = useState(() => Date.now());
   const [routes, setRoutes] = useState<Map<string, Route>>(() => new Map());
 
   useEffect(() => {
@@ -17,7 +19,9 @@ export function useProfileStats() {
     let cancelled = false;
     void getProfileSource().then(source => {
       if (cancelled) return;
-      setStats(buildProfileStats(source, Date.now()));
+      const readAt = Date.now();
+      setNow(readAt);
+      setStats(buildProfileStats(source, readAt));
       setRoutes(source.routes);
     }).catch(() => {
       // The Run screen opens the same database and reports this failure there.
@@ -25,5 +29,5 @@ export function useProfileStats() {
     return () => { cancelled = true; };
   }, [active]);
 
-  return { stats, routes };
+  return { stats, routes, now };
 }

@@ -23,6 +23,18 @@ const paths = {
   check: '<path d="m5 12 4 4L19 6"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9 8a3 3 0 0 1 6 0c0 3-3 2-3 5m0 4h.01"/>',
   refresh: '<path d="M20 8a8 8 0 1 0 0 8M20 3v5h-5"/>',
+  back: '<path d="M20 12H4m7 7-7-7 7-7"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  share: '<path d="M12 15V3m0 0L8 7m4-4 4 4M6 11H5v10h14V11h-1"/>',
+  calendar: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M8 3v4m8-4v4"/>',
+  flame: '<path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-2 1-4 2-5 0 2 1 3 2 3 2-2 1-6 2-9Z"/>',
+  medal: '<circle cx="12" cy="15" r="6"/><path d="M8.5 10 6 3h12l-2.5 7M12 13v4"/>',
+  route: '<circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h7a4 4 0 0 0 0-8H9a3 3 0 0 1 0-6h7"/>',
+  pace: '<circle cx="12" cy="14" r="8"/><path d="M12 14V9M9 2h6"/>',
+  gps: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>',
+  trend: '<path d="m3 17 6-6 4 4 8-8m-6 0h6v6"/>',
+  turn: '<path d="M4 9c0-2 4-4 8-4s8 2 8 4-3 4-7 4H8m3-3-3 3 3 3"/>',
+  swap: '<path d="M4 8h14m-4-4 4 4-4 4M20 16H6m4-4-4 4 4 4"/>',
   spark: '<path d="m12 2 3 7 7 3-7 3-3 7-3-7-7-3 7-3Z"/>',
 } as const;
 export type IconName = keyof typeof paths;

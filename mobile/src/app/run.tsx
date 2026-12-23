@@ -9,7 +9,7 @@ import { useForegroundLocation } from '@/hooks/use-foreground-location';
 import { useRunRecording } from '@/hooks/use-run-recording';
 import { useScreenActive } from '@/hooks/use-screen-active';
 import { useHomeStats } from '@/stats/use-home-stats';
-import { palette } from '@/theme/tokens';
+import { stride } from '@/theme/tokens';
 
 export default function RunScreen() {
   const run = useRunRecording();
@@ -19,6 +19,8 @@ export default function RunScreen() {
   const screenActive = useScreenActive();
   const requestHandled = useRef(false);
   const [showSummary, setShowSummary] = useState(false);
+  /** True for the run that just ended, false for one opened from the history. */
+  const [justFinished, setJustFinished] = useState(false);
   const [startFailed, setStartFailed] = useState(false);
   const [focused, setFocused] = useState(false);
 
@@ -41,6 +43,7 @@ export default function RunScreen() {
     void openSavedRun(id).then(opened => {
       if (!opened) return;
       setStartFailed(false);
+      setJustFinished(false);
       setShowSummary(true);
     });
   }, [params.runId, screenActive, initialized, recording, openSavedRun]);
@@ -68,6 +71,7 @@ export default function RunScreen() {
   function stopRun() {
     // Recording keeps the active screen up until the run is really saved.
     setStartFailed(false);
+    setJustFinished(true);
     setShowSummary(true);
     void run.stop();
   }
@@ -87,7 +91,7 @@ export default function RunScreen() {
   }
 
   // Each phase lays out its own full screen: no page header or badge here.
-  return <View style={{ flex: 1, backgroundColor: palette.midnight }}>
+  return <View style={{ flex: 1, backgroundColor: stride.canvas }}>
     <Reveal key={visiblePhase} style={{ flex: 1 }}>
       {visiblePhase === 'active' ? <ActiveRunPreview
         startedAt={run.startedAt}
@@ -103,6 +107,7 @@ export default function RunScreen() {
         onStop={stopRun}
         onRetry={run.retryTracking}
       /> : <RunSummaryPreview
+        justFinished={justFinished}
         onBack={() => setShowSummary(false)}
         startedAt={run.startedAt ?? 0}
         distanceKm={run.distanceKm}
