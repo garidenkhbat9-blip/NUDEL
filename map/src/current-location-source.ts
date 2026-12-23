@@ -1,3 +1,4 @@
+import { readMissionPoints, type MissionPoint } from './mission-points';
 export type LiveFix = { longitude: number; latitude: number; timestamp: number; accuracy: number };
 export type RouteCoordinates = [longitude: number, latitude: number][];
 export type LiveLocationStatus = 'ready' | 'inactive' | 'permission-denied' | 'services-disabled'
@@ -47,6 +48,7 @@ export function watchCurrentLocation(
   onRoute: (coordinates: RouteCoordinates) => void = () => {},
   onTerritory: (cells: string[], fresh: string[], others?: string[]) => void = () => {},
   onHostConnected: (post: (message: object) => void) => void = () => {},
+  onMissions: (points: MissionPoint[]) => void = () => {},
 ) {
   const native = (window as Window & { ReactNativeWebView?: { postMessage(data: string): void } }).ReactNativeWebView;
   let parentOrigin = '';
@@ -112,7 +114,7 @@ export function watchCurrentLocation(
     let data;
     try { data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data; } catch { return; }
     if (!data || data.version !== 1) return;
-    if (!['nudel.route', 'nudel.territory', 'nudel.location'].includes(data.type)) return;
+    if (!['nudel.route', 'nudel.territory', 'nudel.location', 'nudel.missions'].includes(data.type)) return;
     // The host's first valid reply completes the readiness handshake.
     if (!connected) { connected = true; onHostConnected(post); }
     if (data.type === 'nudel.route') {
@@ -125,6 +127,11 @@ export function watchCurrentLocation(
         && (data.others === undefined || validCells(data.others))) {
         onTerritory(data.cells, data.fresh, data.others);
       }
+      return;
+    }
+    if (data.type === 'nudel.missions') {
+      const points = readMissionPoints(data.points);
+      if (points) onMissions(points);
       return;
     }
     if (data.type !== 'nudel.location') return;

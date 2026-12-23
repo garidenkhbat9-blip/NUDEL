@@ -3,8 +3,9 @@ import { View } from 'react-native';
 import { MAP_URL } from './map-config';
 import { MapStatus } from './map-status';
 import { palette } from '@/theme/tokens';
+import { openVisits, useProgress } from '@/progress/store';
 import { useForegroundLocation } from '@/hooks/use-foreground-location';
-import { createMapRoutePayload, type MapLocationPayload } from '@/location/map-location-payload';
+import { createMapMissionsPayload, createMapRoutePayload, type MapLocationPayload } from '@/location/map-location-payload';
 import type { RecordedRoutePoint } from '@/location/route-recording';
 import { createMapTerritoryPayload, type MapTerritory } from '@/territory/map-territory-payload';
 
@@ -29,6 +30,8 @@ function WorldMap({
   });
   const payload = JSON.stringify(locationPayload ?? bridgePayload);
   const routePayload = JSON.stringify(createMapRoutePayload(route));
+  const progress = useProgress();
+  const missionsPayload = JSON.stringify(createMapMissionsPayload(openVisits(progress)));
   const territoryPayload = territory ? JSON.stringify(createMapTerritoryPayload(territory)) : null;
   const externalLocation = locationPayload !== undefined;
   const bridge = useRef({ payload, routePayload, territoryPayload, refresh, externalLocation });
@@ -64,10 +67,13 @@ function WorldMap({
     if (locationReady) frame.current?.contentWindow?.postMessage(routePayload, MAP_URL);
   }, [locationReady, routePayload]);
   useEffect(() => {
+    if (locationReady) frame.current?.contentWindow?.postMessage(missionsPayload, MAP_URL);
+  }, [locationReady, missionsPayload]);
+  useEffect(() => {
     if (locationReady && territoryPayload) frame.current?.contentWindow?.postMessage(territoryPayload, MAP_URL);
   }, [locationReady, territoryPayload]);
   return <View style={{ flex: 1, backgroundColor: palette.midnight }}>
-    <iframe ref={frame} key={revision} title="RunUB interactive 3D city" src={MAP_URL} allow="fullscreen; geolocation"
+    <iframe ref={frame} key={revision} title="NUDEL — 3D хот" src={MAP_URL} allow="fullscreen; geolocation"
       style={{ flex: 1, width: '100%', height: '100%', border: 0, background: palette.midnight }}
       onLoad={() => setLoading(false)} onError={() => { setLoading(false); setError('Connection failed'); }} />
     {loading && <MapStatus />}

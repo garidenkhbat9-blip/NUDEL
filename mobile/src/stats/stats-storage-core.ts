@@ -9,6 +9,16 @@ function freshCount(value: string): number {
   } catch { return 0; }
 }
 
+/** Finished runs with their new-cell count, without routes. Read-only. */
+export async function readProgressRuns(database: RunSqlConnection) {
+  const runs = await database.getAllAsync<{ id: string; started_at: number; distance: number; duration: number }>(
+    "SELECT id, started_at, distance, duration FROM runs WHERE status != 'active' ORDER BY started_at DESC",
+  );
+  const captures = await database.getAllAsync<{ run_id: string; fresh: string }>('SELECT run_id, fresh FROM territory_run_captures');
+  const fresh = new Map(captures.map(row => [row.run_id, freshCount(row.fresh)]));
+  return runs.map(run => ({ ...run, fresh: fresh.get(run.id) ?? null }));
+}
+
 /** At most this many points per run go into a list thumbnail. */
 const THUMBNAIL_POINTS = 48;
 

@@ -1,6 +1,6 @@
-import type { ViewStyle } from 'react-native';
+import { Appearance, Platform, type ViewStyle } from 'react-native';
 
-/** RunUB: calm surfaces, expressive type, a playful world. */
+/** NUDEL: calm surfaces, expressive type, a playful world. */
 export const palette = {
   ink: '#101A2A', midnight: '#0B1220', pearl: '#F8FAFA', mist: '#EAF5F4',
   mint: '#70E4C4', cyan: '#4CDCF4', violet: '#AA9AF0', coral: '#F6BF9F',
@@ -78,9 +78,21 @@ export const metric = {
 } as const;
 
 /** Stitch загварын өнгө (2026-12-23). Нүүр, Эрэмбэ, Гүйлт, Дүр, Профайл дэлгэц эндээс авна. */
-export const stride = {
+const day = {
   canvas: '#F8FAFC', card: '#FFFFFF', ink: '#121417', muted: '#475569', faint: '#64748B',
   line: '#E2E8F0', track: '#EDF2F7', wash: '#F1F5F9', idle: '#CBD5E1',
   blue: '#0066FF', blueDeep: '#0050CB', blueWash: '#E5EFFF', halo: '#B3D1FF',
   mint: '#00E599', green: '#006C46', greenWash: '#D1FAE5', danger: '#B3261E', dangerWash: '#FDECEA',
-} as const;
+  /** Цэнхэр гадаргын дээрх текст, тэмдэг; цагаан товчны бичиг. Хоёр горимд ижил. */
+  onBlue: '#FFFFFF', onWhite: '#0050CB',
+};
+const night: typeof day = {
+  canvas: palette.midnight, card: palette.nightSurface, ink: palette.pearl, muted: palette.nightMuted, faint: '#8E9BAB',
+  line: palette.nightLine, track: '#22303F', wash: palette.midnight, idle: '#46566A',
+  blue: '#0066FF', blueDeep: '#8CB8FF', blueWash: '#17305A', halo: '#2B5FA8',
+  mint: '#00E599', green: '#5FE0B0', greenWash: '#0F3B2E', danger: '#FFB4AB', dangerWash: '#43201D',
+  onBlue: '#FFFFFF', onWhite: '#0050CB',
+};
+/** Утасны горимыг апп нээгдэхэд нэг уншина: горимоо сольсон бол апп-аа дахин нээхэд солигдоно. */
+export const isDark = Platform.OS !== 'web' && Appearance.getColorScheme() === 'dark';
+export const stride = isDark ? night : day;

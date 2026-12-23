@@ -7,6 +7,20 @@ export type RecordedRoutePoint = {
   accuracy: number;
 };
 
+/** `resumed_at` is null while the run is still paused. */
+export type RunPause = { paused_at: number; resumed_at: number | null };
+
+/** The route in pieces, cut wherever the run was paused: nothing between two pieces was run. */
+export function routeSegments<T extends { timestamp: number }>(route: readonly T[], pauses: readonly RunPause[]): T[][] {
+  const segments: T[][] = [];
+  route.forEach((point, index) => {
+    const previous = route[index - 1];
+    const cut = !previous || pauses.some(pause => pause.paused_at < point.timestamp && (pause.resumed_at ?? Infinity) > previous.timestamp);
+    if (cut) segments.push([point]); else segments[segments.length - 1].push(point);
+  });
+  return segments;
+}
+
 export const MAX_ROUTE_ACCURACY_METERS = 25;
 export const MIN_ROUTE_POINT_DISTANCE_METERS = 3;
 export const MAX_ROUTE_SPEED_METERS_PER_SECOND = 12;

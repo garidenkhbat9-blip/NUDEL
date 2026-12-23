@@ -6,6 +6,11 @@ export function elapsedSecondsSince(startedAt: number, now: number, savedDuratio
   return Math.max(0, savedDuration, Math.floor((now - startedAt) / 1000));
 }
 
+/** Milliseconds paused before `now`; an open pause counts up to `now`. */
+export function pausedMs(pauses: readonly { paused_at: number; resumed_at: number | null }[], now: number): number {
+  return pauses.reduce((sum, pause) => sum + Math.max(0, Math.min(pause.resumed_at ?? now, now) - pause.paused_at), 0);
+}
+
 export function formatDuration(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds));
   const hours = Math.floor(total / 3600);

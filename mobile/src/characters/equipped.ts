@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { parseSavedRunner, RUNNER_STORAGE_KEY, type SavedRunner } from './contracts.mjs';
+import { parseSavedRunner, RUNNER_STORAGE_KEY, savedRunner, type SavedRunner } from './contracts.mjs';
 
 type Equipped = { saved: SavedRunner | null; portrait?: string; name?: string };
 const empty: Equipped = { saved: null };
@@ -24,6 +24,18 @@ export async function publishEquipped(saved: SavedRunner) {
   const images = require('../../assets/characters/outfits.json') as Record<string, string>;
   try { portrait = images[`${entry.assetVersion}/${saved.selection.outfitId}`] ?? await repo.thumbnail(entry); } catch { /* Keep a readable identity if its portrait is missing. */ }
   if (current === generation) notify({ saved, portrait, name: runner.manifest.name });
+}
+/** Puts a runner on without its 3D preview: the starter, and one just unlocked. */
+export async function equipRunner(characterId: string, outfitId: string) {
+  const { getCharacterRepository } = await import('./catalog');
+  const repository = getCharacterRepository();
+  const { snapshot, entries } = await repository.discover();
+  const entry = entries.find(item => item.characterId === characterId);
+  if (!entry) throw new Error('This runner is not in the collection.');
+  const { selection, manifest } = await repository.load(entry, outfitId);
+  const next = savedRunner(snapshot.catalog.releaseId, selection, manifest);
+  await AsyncStorage.setItem(RUNNER_STORAGE_KEY, JSON.stringify(next));
+  await publishEquipped(next);
 }
 function hydrate() {
   hydration ??= (async () => {

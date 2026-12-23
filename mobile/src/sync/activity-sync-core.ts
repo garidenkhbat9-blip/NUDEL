@@ -1,6 +1,7 @@
 import type { RunSqlConnection, RunStatus } from '@/location/run-storage-core';
 // cells must load first: it installs the text-decoder polyfill before h3-js.
 import { routeToCells, TERRITORY_RESOLUTION } from '@/territory/cells';
+import { routeSegments, type RecordedRoutePoint, type RunPause } from '@/location/route-recording';
 import { cellToLatLng } from 'h3-js';
 
 /**
@@ -53,7 +54,11 @@ export function routeToGeoJson(
 export function routeToActivityCells(
   route: readonly { latitude: number; longitude: number }[],
 ): ActivityCell[] {
-  return routeToCells(route).map(h => {
+  return withCentres(routeToCells(route));
+}
+
+function withCentres(cells: readonly string[]): ActivityCell[] {
+  return cells.map(h => {
     const [lat, lng] = cellToLatLng(h);
     return { h, lat, lng, r: TERRITORY_RESOLUTION };
   });
@@ -73,6 +78,7 @@ export function toActivityRow(
   run: PendingRun,
   route: readonly { latitude: number; longitude: number }[],
   cellsCapturedCount: number,
+  cells: ActivityCell[] = routeToActivityCells(route),
 ): ActivityRow {
   const endedAt = run.ended_at ?? run.started_at + run.duration * 1000;
   return {
@@ -84,7 +90,7 @@ export function toActivityRow(
     ended_at: new Date(endedAt).toISOString(),
     route_geojson: routeToGeoJson(route),
     cells_captured_count: cellsCapturedCount,
-    cells: routeToActivityCells(route),
+    cells,
   };
 }
 
@@ -104,15 +110,18 @@ export async function listPendingActivities(
   );
   const rows: ActivityRow[] = [];
   for (const run of runs) {
-    const route = await connection.getAllAsync<{ latitude: number; longitude: number }>(
-      `SELECT latitude, longitude FROM route_points
+    const route = await connection.getAllAsync<Pick<RecordedRoutePoint, 'latitude' | 'longitude' | 'timestamp'>>(
+      `SELECT latitude, longitude, timestamp FROM route_points
        WHERE run_id = ? ORDER BY timestamp ASC, id ASC`,
       run.id,
     );
     const capture = await connection.getFirstAsync<{ fresh: string }>(
       'SELECT fresh FROM territory_run_captures WHERE run_id = ?', run.id,
     );
-    rows.push(toActivityRow(run, route, freshCount(capture?.fresh)));
+    // The gap a pause leaves in the route is not filled in, as on this phone.
+    const pauses = await connection.getAllAsync<RunPause>('SELECT paused_at, resumed_at FROM run_pauses WHERE run_id = ?', run.id);
+    const cells = [...new Set(routeSegments(route, pauses).flatMap(segment => routeToCells(segment)))];
+    rows.push(toActivityRow(run, route, freshCount(capture?.fresh), withCentres(cells)));
   }
   return rows;
 }

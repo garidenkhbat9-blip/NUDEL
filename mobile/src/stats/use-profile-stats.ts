@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import { useScreenActive } from '@/hooks/use-screen-active';
+import { useRunsVersion } from './runs-version';
 import { getProfileSource } from '@/location/run-storage';
 import { buildProfileStats, type ProfileStats } from './profile-stats';
 
@@ -9,6 +10,7 @@ type Route = { latitude: number; longitude: number }[];
 /** Re-read every time the Profile screen comes into view. */
 export function useProfileStats() {
   const active = useScreenActive();
+  const version = useRunsVersion();
   const [stats, setStats] = useState<ProfileStats>(() => buildProfileStats({ runs: [], territoryTotal: 0 }, Date.now()));
   /** When the numbers were read; dates on screen are relative to it. */
   const [now, setNow] = useState(() => Date.now());
@@ -27,7 +29,7 @@ export function useProfileStats() {
       // The Run screen opens the same database and reports this failure there.
     });
     return () => { cancelled = true; };
-  }, [active]);
+  }, [active, version]);
 
   return { stats, routes, now };
 }

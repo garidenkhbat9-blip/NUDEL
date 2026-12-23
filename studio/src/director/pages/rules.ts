@@ -2,7 +2,7 @@ import { h } from "../../editor/dom";
 import type { Toasts } from "../../editor/feedback";
 import { LIMITS, RUNNERS, defaultRules, lastUnlock, roundKm, spreadRules, type Rules } from "../content";
 import type { ContentStore } from "../store";
-import { field, km, notInAppYet, numberInput, portrait, segmented } from "../ui";
+import { field, km, reachesApp, numberInput, portrait, segmented } from "../ui";
 
 /** World Rules: how many kilometres open each runner and its second look. */
 export class RulesPage {
@@ -16,7 +16,7 @@ export class RulesPage {
     this.d = d;
     root.replaceChildren(
       h("div", { class: "page-head" }, h("h2", { text: "Дүр нээх дүрэм" }),
-        h("p", { text: "Хэрэглэгчийн нийт гүйсэн км энэ тоонд хүрэхэд дүр нээгдэнэ. 0 км бол эхнээсээ нээлттэй." }), notInAppYet()),
+        h("p", { text: "Хэрэглэгчийн нийт гүйсэн км энэ тоонд хүрэхэд дүр нээгдэнэ. 0 км бол эхнээсээ нээлттэй." }), reachesApp()),
       h("div", { class: "rule-tools" },
         h("form", { class: "rule-total", on: { submit: (e) => { e.preventDefault(); this.apply(spreadRules(this.rules, this.total.input.valueAsNumber || 150), "Бүх дүрийн км-ийг шинэ нийлбэрт тааруулж тараалаа."); } } },
           field("Бүх дүр нээгдэх км", this.total.root), h("button", { class: "btn btn-ghost", type: "submit", text: "Тараах" })),

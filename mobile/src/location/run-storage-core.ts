@@ -1,4 +1,4 @@
-import { appendRoutePoint, type RecordedRoutePoint } from './route-recording';
+import { appendRoutePoint, type RecordedRoutePoint, type RunPause } from './route-recording';
 import type { LocationReading } from './foreground-location';
 
 export type RunStatus = 'active' | 'completed' | 'interrupted';
@@ -12,7 +12,7 @@ export type StoredRun = {
   status: RunStatus;
 };
 
-export type StoredRunWithRoute = StoredRun & { route: RecordedRoutePoint[] };
+export type StoredRunWithRoute = StoredRun & { route: RecordedRoutePoint[]; pauses: RunPause[] };
 
 export type RunSqlValue = string | number | null;
 
@@ -49,7 +49,19 @@ export const RUN_DATABASE_SCHEMA = `
     ON route_points (run_id, timestamp);
   CREATE INDEX IF NOT EXISTS runs_status_started
     ON runs (status, started_at DESC);
+  CREATE TABLE IF NOT EXISTS run_pauses (
+    run_id TEXT NOT NULL REFERENCES runs(id),
+    paused_at INTEGER NOT NULL,
+    resumed_at INTEGER,
+    PRIMARY KEY (run_id, paused_at)
+  );
 `;
+
+/** Seconds run up to a moment, without the paused time. Takes that moment as three parameters. */
+const RUN_DURATION = `MAX(duration, CAST((? - started_at - (
+  SELECT COALESCE(SUM(MAX(0, MIN(COALESCE(resumed_at, ?), ?) - paused_at)), 0)
+  FROM run_pauses WHERE run_id = runs.id
+)) / 1000 AS INTEGER))`;
 
 export async function createRun(
   database: RunSqlDatabase,
@@ -72,9 +84,9 @@ export async function interruptRun(database: RunSqlDatabase, id: string, endedAt
   await database.withExclusiveTransactionAsync(async transaction => {
     await transaction.runAsync(
       `UPDATE runs SET status = 'interrupted', ended_at = ?,
-        duration = MAX(duration, CAST((? - started_at) / 1000 AS INTEGER))
+        duration = ${RUN_DURATION}
        WHERE id = ? AND status = 'active'`,
-      endedAt, endedAt, id,
+      endedAt, endedAt, endedAt, endedAt, id,
     );
   });
 }
@@ -84,9 +96,9 @@ export async function completeRun(database: RunSqlDatabase, id: string, endedAt:
   await database.withExclusiveTransactionAsync(async transaction => {
     const result = await transaction.runAsync(
       `UPDATE runs SET status = 'completed', ended_at = ?,
-        duration = MAX(duration, CAST((? - started_at) / 1000 AS INTEGER))
+        duration = ${RUN_DURATION}
        WHERE id = ? AND status = 'active'`,
-      endedAt, endedAt, id,
+      endedAt, endedAt, endedAt, endedAt, id,
     );
     completed = result.changes > 0;
   });
@@ -113,8 +125,20 @@ export async function appendLocationToActiveRun(
        WHERE run_id = ? ORDER BY timestamp DESC, id DESC LIMIT 1`,
       activeRun.id,
     );
-    const filtered = appendRoutePoint(previous ? [previous] : [], reading);
-    if (filtered.route.length === (previous ? 1 : 0)) {
+    // Nothing is recorded during a pause, and the way from the last point before it is not a run.
+    const [pause] = await transaction.getAllAsync<RunPause>(
+      `SELECT paused_at, resumed_at FROM run_pauses
+       WHERE run_id = ? AND paused_at < ? AND COALESCE(resumed_at, ?) > ? ORDER BY paused_at DESC LIMIT 1`,
+      activeRun.id, reading.timestamp, reading.timestamp + 1, previous?.timestamp ?? 0,
+    );
+    if (pause && reading.timestamp < (pause.resumed_at ?? Infinity)) {
+      result = { runId: activeRun.id, inserted: false };
+      return;
+    }
+    const paused = !!pause;
+    const start = previous && !paused ? [previous] : [];
+    const filtered = appendRoutePoint(start, reading);
+    if (filtered.route.length === start.length) {
       result = { runId: activeRun.id, inserted: false };
       return;
     }
@@ -128,9 +152,9 @@ export async function appendLocationToActiveRun(
     if (inserted.changes > 0) {
       await transaction.runAsync(
         `UPDATE runs SET distance = distance + ?,
-          duration = MAX(duration, CAST((? - started_at) / 1000 AS INTEGER))
+          duration = ${RUN_DURATION}
          WHERE id = ? AND status = 'active'`,
-        filtered.distanceAdded, point.timestamp, activeRun.id,
+        paused ? 0 : filtered.distanceAdded, point.timestamp, point.timestamp, point.timestamp, activeRun.id,
       );
     }
     result = { runId: activeRun.id, inserted: inserted.changes > 0 };
@@ -145,12 +169,13 @@ export async function getActiveRun(database: RunSqlDatabase): Promise<StoredRunW
       "SELECT * FROM runs WHERE status = 'active' ORDER BY started_at DESC",
     );
     result.active = runs[0] ?? null;
+    const now = Date.now();
     for (const duplicate of runs.slice(1)) {
       await transaction.runAsync(
         `UPDATE runs SET status = 'interrupted', ended_at = ?,
-          duration = MAX(duration, CAST((? - started_at) / 1000 AS INTEGER))
+          duration = ${RUN_DURATION}
          WHERE id = ? AND status = 'active'`,
-        Date.now(), Date.now(), duplicate.id,
+        now, now, now, now, duplicate.id,
       );
     }
   });
@@ -168,7 +193,52 @@ export async function getRunWithRoute(
      WHERE run_id = ? ORDER BY timestamp ASC, id ASC`,
     id,
   );
-  return { ...run, route };
+  const pauses = await database.getAllAsync<RunPause>(
+    'SELECT paused_at, resumed_at FROM run_pauses WHERE run_id = ? ORDER BY paused_at ASC', id,
+  );
+  return { ...run, route, pauses };
+}
+
+/** Returns false when the run is not active or is already paused. */
+export async function pauseRun(database: RunSqlDatabase, id: string, at: number): Promise<boolean> {
+  let changed = false;
+  await database.withExclusiveTransactionAsync(async transaction => {
+    const result = await transaction.runAsync(
+      `INSERT OR IGNORE INTO run_pauses (run_id, paused_at)
+       SELECT id, ? FROM runs WHERE id = ? AND status = 'active'
+       AND NOT EXISTS (SELECT 1 FROM run_pauses WHERE run_id = runs.id AND resumed_at IS NULL)`,
+      at, id,
+    );
+    changed = result.changes > 0;
+  });
+  return changed;
+}
+
+export async function resumeRun(database: RunSqlDatabase, id: string, at: number): Promise<boolean> {
+  const result = await database.runAsync(
+    'UPDATE run_pauses SET resumed_at = MAX(paused_at, ?) WHERE run_id = ? AND resumed_at IS NULL', at, id,
+  );
+  return result.changes > 0;
+}
+
+/** Removes a finished run with its points and pauses. Territory is rebuilt by the caller, in the same transaction. */
+export async function deleteFinishedRun(
+  database: RunSqlDatabase,
+  id: string,
+  afterDelete: (transaction: RunSqlConnection) => Promise<void>,
+): Promise<boolean> {
+  let deleted = false;
+  await database.withExclusiveTransactionAsync(async transaction => {
+    const run = await transaction.getFirstAsync<{ status: RunStatus }>('SELECT status FROM runs WHERE id = ?', id);
+    if (!run || run.status === 'active') return;
+    await transaction.runAsync('DELETE FROM route_points WHERE run_id = ?', id);
+    await transaction.runAsync('DELETE FROM run_pauses WHERE run_id = ?', id);
+    await transaction.runAsync('DELETE FROM territory_run_captures WHERE run_id = ?', id);
+    await transaction.runAsync('DELETE FROM runs WHERE id = ?', id);
+    await afterDelete(transaction);
+    deleted = true;
+  });
+  return deleted;
 }
 
 export async function listRuns(database: RunSqlDatabase, limit = 10): Promise<StoredRun[]> {

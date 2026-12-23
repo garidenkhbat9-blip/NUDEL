@@ -33,7 +33,7 @@ function Podium({ entries, portrait }: { entries: LeaderboardEntry[]; portrait: 
 
 function Row({ entry, rank, portrait }: { entry: LeaderboardEntry; rank: string; portrait: string | null }) {
   return <View style={[styles.row, entry.isMe && { backgroundColor: stride.blueWash }]} accessible accessibilityLabel={`${rank} ${entry.name}, ${entry.cells} нутаг`}>
-    <View style={[styles.rank, entry.isMe && { backgroundColor: stride.blueDeep }]}><Text style={[styles.rankText, entry.isMe && { color: stride.card }]}>{rank}</Text></View>
+    <View style={[styles.rank, entry.isMe && { backgroundColor: stride.onWhite }]}><Text style={[styles.rankText, entry.isMe && { color: stride.onBlue }]}>{rank}</Text></View>
     <RingAvatar portrait={entry.isMe ? portrait : null} initial={initial(entry.name)} size={44} ring={2} />
     <Text style={styles.rowName} numberOfLines={1}>{entry.name}</Text>
     <Metric value={String(entry.cells)} unit="нутаг" size={18} />

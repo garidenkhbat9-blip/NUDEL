@@ -41,8 +41,8 @@ export async function startBackgroundRunTracking() {
     pausesUpdatesAutomatically: false,
     showsBackgroundLocationIndicator: true,
     foregroundService: {
-      notificationTitle: 'NUDEL run in progress',
-      notificationBody: 'Your route is being recorded. Tap to return to NUDEL.',
+      notificationTitle: 'Гүйлт бичигдэж байна',
+      notificationBody: 'Зам чинь хадгалагдаж байна. NUDEL рүү буцах бол дарна уу.',
       notificationColor: '#70E1BD',
       killServiceOnDestroy: false,
     },

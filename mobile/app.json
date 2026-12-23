@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "RunUB",
+    "name": "NUDEL",
     "slug": "NUDEL-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -27,8 +27,8 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Allow NUDEL to record your route while you use the app.",
-          "locationAlwaysAndWhenInUsePermission": "Allow NUDEL to continue recording your run when the app is in the background. Tracking stops when you finish the run.",
+          "locationWhenInUsePermission": "NUDEL гүйсэн замыг чинь газрын зураг дээр тэмдэглэхэд байршил ашиглана.",
+          "locationAlwaysAndWhenInUsePermission": "Дэлгэц унтарсан үед ч гүйлтийн зам тасрахгүй байлгахад байршил ашиглана. Гүйлт дуусмагц зогсоно.",
           "motionUsagePermission": false,
           "isIosBackgroundLocationEnabled": true,
           "isAndroidBackgroundLocationEnabled": true,

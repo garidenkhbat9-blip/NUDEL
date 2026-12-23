@@ -2,7 +2,7 @@ import { h } from "../../editor/dom";
 import type { Toasts } from "../../editor/feedback";
 import { DAY, KM_BONUSES, LIMITS, eventProblem, eventStatus, fromLocalInput, newEvent, toLocalInput, type EventStatus, type GameEvent } from "../content";
 import type { ContentStore } from "../store";
-import { dateText, field, km, notInAppYet, numberInput, rewardSelect, segmented, textArea, textInput, toggle } from "../ui";
+import { dateText, field, km, reachesApp, numberInput, rewardSelect, segmented, textArea, textInput, toggle } from "../ui";
 
 export const STATUS: Record<EventStatus, [string, string]> = {
   live: ["Явагдаж байна", "chip-on"], soon: ["Удахгүй", "chip-soon"], over: ["Дууссан", ""], off: ["Унтраалттай", ""],
@@ -19,7 +19,7 @@ export class EventsPage {
   constructor(root: HTMLElement, d: { store: ContentStore; toasts: Toasts }) {
     this.d = d;
     root.replaceChildren(h("div", { class: "page-head" }, h("h2", { text: "Эвент" }),
-      h("p", { text: "Тодорхой хугацаанд км-ийг нэмж тооцох, зорилгод хүрсэнд шагнал өгөх, тусгай даалгавар нээх." }), notInAppYet()),
+      h("p", { text: "Тодорхой хугацаанд км-ийг нэмж тооцох, зорилгод хүрсэнд шагнал өгөх, тусгай даалгавар нээх." }), reachesApp()),
     h("div", { class: "master-detail" }, this.list, this.form));
     d.store.onChange(() => { this.renderList(); this.renderStatus(); });
   }

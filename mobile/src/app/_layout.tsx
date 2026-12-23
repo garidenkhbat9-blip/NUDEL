@@ -6,6 +6,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import AppTabs from '@/components/app-tabs';
 import { stride } from '@/theme/tokens';
 import '@/location/background-location-task';
+import { startProgress } from '@/progress/store';
 import { startCloudSync } from '@/sync/activity-sync';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -20,6 +21,7 @@ export default function RootLayout() {
   useEffect(() => { if (loaded || error) SplashScreen.hideAsync().catch(() => {}); }, [loaded, error]);
   // Runs are recorded only in the mobile app, so the web build never signs in.
   useEffect(() => { if (Platform.OS !== 'web') startCloudSync(); }, []);
+  useEffect(() => { startProgress(); }, []);
   // Web can render readable fallback text while fonts load, including during SSR.
   // Native keeps its splash until fonts settle to avoid a layout flash.
   if (!loaded && !error && Platform.OS !== 'web') return null;

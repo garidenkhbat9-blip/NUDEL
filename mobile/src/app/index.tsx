@@ -4,6 +4,8 @@ import { useEquippedRunner } from '@/characters/equipped';
 import {
   HomeHeader, LastRunCard, RunHero, RunRow, SectionTitle, TerritoryCard, TrendCard, WeekCard, type Runner,
 } from '@/components/home/home-cards';
+import { EventCard, eventsNow, MissionsCard, NextRunnerCard } from '@/components/progress/progress-cards';
+import { useProgress } from '@/progress/store';
 import { BAR_RISE, ListCard } from '@/components/ui/stride';
 import { buildTrends, greeting } from '@/stats/trend-stats';
 import { useHomeStats } from '@/stats/use-home-stats';
@@ -26,6 +28,7 @@ export default function HomeScreen() {
     name: name ?? null, portrait: portrait ?? null,
     figure: saved ? `${saved.selection.characterId}-${saved.selection.outfitId}` : null,
   };
+  const progress = useProgress(), [event] = eventsNow(progress, now);
   const [last, ...earlier] = profile.runs.slice(0, FEED_LIMIT);
 
   return <ScrollView
@@ -38,6 +41,9 @@ export default function HomeScreen() {
   >
     <HomeHeader hello={greeting(now)} dateLabel={stats.dateLabel} runner={runner} />
     <RunHero goal={stats.goal} runner={runner} />
+    {event && <EventCard event={event} state={progress} now={now} />}
+    <NextRunnerCard state={progress} />
+    <MissionsCard state={progress} now={now} />
     <WeekCard week={stats.week} />
     <TrendCard trends={buildTrends(profile.runs, now)} />
     <TerritoryCard total={stats.territoryTotal} fresh={stats.territoryThisWeek} />

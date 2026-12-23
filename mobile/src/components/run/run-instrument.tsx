@@ -1,17 +1,21 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { router } from 'expo-router';
-import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, Vibration, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, Card, Chip, Display, Metric, ScreenHeader, Segment } from '@/components/ui/stride';
+import { Button, Card, Chip, Display, ListCard, Metric, ScreenHeader, Segment } from '@/components/ui/stride';
+import { Icon } from '@/components/ui/icon';
 import WorldMap from '@/components/world/world-map';
 import { gpsLabel, runCopy, translateRunError } from '@/constants/run-copy';
 import type { MapLocationPayload } from '@/location/map-location-payload';
 import type { RecordedRoutePoint } from '@/location/route-recording';
+import type { Split } from '@/location/run-splits';
 import { formatDuration } from '@/location/run-time';
+import { MissionRow } from '@/components/progress/progress-cards';
+import { useProgress } from '@/progress/store';
 import { formatKm, formatPace, formatRunStartUB, runTitleUB } from '@/stats/home-stats';
 import { compareRun, type RunComparison } from '@/stats/trend-stats';
 import { useProfileStats } from '@/stats/use-profile-stats';
-import { interaction, stride, type } from '@/theme/tokens';
+import { stride, type } from '@/theme/tokens';
 import type { RunTerritory } from '@/territory/territory-storage-core';
 import { CelebratingRunner } from './celebrating-runner';
 import { RunNumbers } from './run-numbers';
@@ -27,25 +31,11 @@ function gpsText(status: string, accuracy: number | null | undefined) {
 }
 
 /** A plain tap, then the system dialog: a stray pocket tap cannot end the run. */
-function StopButton({ onStop, busy }: { onStop: () => void; busy: boolean }) {
-  function confirm() {
-    Alert.alert(activeCopy.stopQuestion, undefined, [
-      { text: activeCopy.keepRunning, style: 'cancel' },
-      { text: activeCopy.stop, style: 'destructive', onPress: onStop },
-    ]);
-  }
-  return <Pressable
-    disabled={busy}
-    onPress={confirm}
-    hitSlop={12}
-    accessibilityRole="button"
-    accessibilityLabel={activeCopy.stop}
-    accessibilityState={{ disabled: busy, busy }}
-    style={({ pressed }) => [styles.stopArea, { opacity: busy ? interaction.disabledOpacity : pressed ? 0.75 : 1 }]}
-  >
-    <View style={styles.stop}><View style={styles.stopSquare} /></View>
-    <Text style={styles.stopText} numberOfLines={1} maxFontSizeMultiplier={1.2}>{busy ? activeCopy.stopping : activeCopy.stop}</Text>
-  </Pressable>;
+function confirmStop(onStop: () => void) {
+  Alert.alert(activeCopy.stopQuestion, undefined, [
+    { text: activeCopy.keepRunning, style: 'cancel' },
+    { text: activeCopy.stop, style: 'destructive', onPress: onStop },
+  ]);
 }
 
 function ErrorNote({ error, onRetry, retryLabel, busy }: { error: string; onRetry?: () => void; retryLabel?: string; busy?: boolean }) {
@@ -55,50 +45,98 @@ function ErrorNote({ error, onRetry, retryLabel, busy }: { error: string; onRetr
   </View>;
 }
 
+/** Background GPS being off is known before the run and the run goes on, so it takes one line until tapped. */
+function ActiveNote(props: Parameters<typeof ErrorNote>[0]) {
+  const [open, setOpen] = useState(!props.error.startsWith('Background GPS is off'));
+  if (open) return <ErrorNote {...props} />;
+  return <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityHint="Дэлгэрэнгүйг харуулна" hitSlop={6} style={styles.noteLine}>
+    <Icon name="help" size={18} color={stride.danger} />
+    <Text style={[styles.errorText, { flex: 1 }]} numberOfLines={1}>{activeCopy.screenOn}</Text>
+    <Icon name="chevron" size={16} color={stride.danger} />
+  </Pressable>;
+}
+
 export function ActiveRunPreview({
   distanceKm,
   elapsedSeconds,
   paceSecondsPerKm,
   route,
+  splits,
   locationPayload,
   status,
   error,
   canAskAgain,
   busy,
+  paused,
+  onPause,
   onStop,
   onRetry,
 }: {
-  startedAt: number | null;
   distanceKm: number;
   elapsedSeconds: number;
   paceSecondsPerKm: number | null;
   route: readonly RecordedRoutePoint[];
+  splits: readonly Split[];
   locationPayload: MapLocationPayload;
   status: string;
   error: string | null;
   canAskAgain: boolean | null;
   busy: boolean;
+  paused: boolean;
+  onPause: (pause: boolean) => void;
   onStop: () => void;
   onRetry: () => void;
 }) {
   const insets = useSafeAreaInsets();
   const gpsGood = status === 'ready';
-  return <View style={styles.screen}>
-    <View style={[styles.activeTop, { paddingTop: insets.top + 6, paddingLeft: insets.left + 16, paddingRight: insets.right + 16 }]}>
-      <Chip label="ГҮЙЖ БАЙНА" tone="ink" />
-      <Chip icon="gps" label={gpsText(status, locationPayload.location?.accuracy)} tone={gpsGood ? 'green' : 'plain'} style={{ flexShrink: 1 }} />
+  const full = splits.filter(split => split.meters >= 1000), last = full[full.length - 1];
+  // A short buzz for every new kilometre; opening a run that already has some stays quiet.
+  const felt = useRef(full.length);
+  useEffect(() => {
+    if (full.length > felt.current) Vibration.vibrate(300);
+    felt.current = full.length;
+  }, [full.length]);
+
+  return <View style={[styles.screen, { paddingTop: insets.top, backgroundColor: stride.card }]}>
+    <View style={styles.activeMap}>
+      <WorldMap locationPayload={locationPayload} route={route} recording />
+      {/* The map's own buttons are on its right side. */}
+      <View pointerEvents="none" style={[styles.activeChips, { left: insets.left + 12 }]}>
+        <Chip icon="gps" label={gpsText(status, locationPayload.location?.accuracy)} tone={gpsGood ? 'green' : 'plain'} />
+        {paused && <Chip icon="pause" label={activeCopy.paused} tone="ink" />}
+        {last && !paused && <Chip icon="pace" label={`${last.km}-р км: ${formatPace(last.seconds)}`} />}
+      </View>
     </View>
 
-    <View style={styles.activeMap}><WorldMap locationPayload={locationPayload} route={route} recording /></View>
-
-    <Card style={[styles.activeSheet, { marginLeft: insets.left + 12, marginRight: insets.right + 12 }]}>
-      <RunNumbers seconds={elapsedSeconds} distanceKm={distanceKm} pace={paceSecondsPerKm} large />
-      {!!error && <ErrorNote error={error} busy={busy} onRetry={onRetry}
+    <Card level="mid" style={[styles.activeSheet, { marginLeft: insets.left + 12, marginRight: insets.right + 12, marginBottom: insets.bottom + 10 }]}>
+      <RunNumbers seconds={elapsedSeconds} distanceKm={distanceKm} pace={paceSecondsPerKm} />
+      {!!error && <ActiveNote key={error} error={error} busy={busy} onRetry={onRetry}
         retryLabel={status === 'permission-denied' && canAskAgain ? activeCopy.retryPermission : activeCopy.retry} />}
+      <View style={styles.activeButtons}>
+        <Button label={paused ? activeCopy.resume : activeCopy.pause} icon={paused ? 'play' : 'pause'} tone={paused ? 'blue' : 'outline'}
+          disabled={busy} onPress={() => onPause(!paused)} style={styles.activeButton} />
+        <Button label={busy ? activeCopy.stopping : activeCopy.stop} icon="stop" tone={paused ? 'outline' : 'blue'}
+          disabled={busy} busy={busy} onPress={() => confirmStop(onStop)} style={styles.activeButton} />
+      </View>
     </Card>
-
-    <View style={{ alignItems: 'center', paddingTop: 14, paddingBottom: insets.bottom + 18 }}><StopButton busy={busy} onStop={onStop} /></View>
   </View>;
+}
+
+/** Each kilometre with its time; the longer the bar, the faster it was. */
+function SplitsCard({ splits }: { splits: readonly Split[] }) {
+  const pace = (split: Split) => split.seconds / (split.meters / 1000);
+  const fastest = Math.min(...splits.map(pace));
+  return <Card style={{ gap: 10 }}>
+    <Display size={20}>КМ БҮРИЙН ХУРД</Display>
+    {splits.map(split => {
+      const label = split.meters >= 1000 ? `${split.km}` : (split.meters / 1000).toFixed(1);
+      return <View key={split.km} style={styles.split} accessible accessibilityLabel={split.meters >= 1000 ? `${split.km}-р км: ${formatPace(pace(split))}` : `Сүүлийн ${label} км: ${formatPace(pace(split))}`}>
+        <View style={{ width: 36 }}><Metric value={label} size={14} color={stride.muted} /></View>
+        <View style={{ flex: 1 }}><View style={{ height: 22, borderRadius: 11, minWidth: 22, width: `${Math.max(8, fastest / pace(split) * 100)}%`, backgroundColor: pace(split) === fastest ? stride.blue : stride.halo }} /></View>
+        <View style={{ width: 60, alignItems: 'flex-end' }}><Metric value={formatPace(pace(split))} size={15} /></View>
+      </View>;
+    })}
+  </Card>;
 }
 
 function SummaryStat({ label, value, unit, note, good = false }: { label: string; value: string; unit?: string; note?: string; good?: boolean }) {
@@ -149,7 +187,9 @@ export function RunSummaryPreview({
   route,
   locationPayload,
   territory,
+  splits,
   error,
+  onDelete,
 }: {
   justFinished: boolean;
   onBack: () => void;
@@ -161,11 +201,17 @@ export function RunSummaryPreview({
   locationPayload: MapLocationPayload;
   /** Null until the run's territory has been counted, and for runs that never were. */
   territory: RunTerritory | null;
+  splits: readonly Split[];
   error: string | null;
+  /** Resolves false when the run could not be deleted. */
+  onDelete: () => Promise<boolean>;
 }) {
   const insets = useSafeAreaInsets();
   const { stats } = useProfileStats();
   const against = compareRun(stats.runs, startedAt);
+  const { content, progress } = useProgress();
+  const missions = content.missions.filter(mission => progress.missions[mission.id] === startedAt);
+  const [deleting, setDeleting] = useState(false), [notDeleted, setNotDeleted] = useState(false);
   const fresh = territory?.fresh.length ?? 0;
   const km = distanceKm.toFixed(2);
   const territoryLine = territory ? `+${fresh} шинэ нутаг, нийт ${territory.total}` : '';
@@ -173,6 +219,16 @@ export function RunSummaryPreview({
 
   function share() {
     void Share.share({ message: `NUDEL-д ${km} км гүйж ${fresh} шинэ нутаг эзэллээ` }).catch(() => undefined);
+  }
+
+  function confirmDelete() {
+    Alert.alert('Гүйлтийг устгах уу?', 'Зам, хугацаа, зөвхөн энэ гүйлтээр эзэлсэн нутаг устна. Буцаах боломжгүй. Нээгдсэн дүрүүд хэвээр үлдэнэ.', [
+      { text: 'Болих', style: 'cancel' },
+      { text: 'Устгах', style: 'destructive', onPress: () => {
+        setDeleting(true); setNotDeleted(false);
+        void onDelete().then(deleted => { setDeleting(false); setNotDeleted(!deleted); });
+      } },
+    ]);
   }
 
   return <ScrollView
@@ -198,6 +254,8 @@ export function RunSummaryPreview({
 
     {fresh > 0 && <CelebratingRunner label={territoryLine} style={styles.runner} />}
 
+    {missions.length > 0 && <ListCard>{missions.map((mission, index) => <MissionRow key={mission.id} mission={mission} done first={index === 0} />)}</ListCard>}
+
     <Card style={{ padding: 0 }}>
       <View style={styles.statRow}>
         <SummaryStat label="Нийт зай" value={km} unit="км" good={(against.meters ?? 0) > 0}
@@ -216,12 +274,15 @@ export function RunSummaryPreview({
       ? <Text style={styles.small}>Энэ гүйлтийн нутаг тоологдоогүй байна.</Text>
       : fresh === 0 && <Text style={styles.small}>Энэ удаа шинэ нутаг нэмэгдсэнгүй. Шинэ гудамжаар гүйгээд үзээрэй.</Text>}
 
+    {splits.length > 1 && <SplitsCard splits={splits} />}
     {against.recent.length > 1 && <RecentChart recent={against.recent} />}
     {!!error && <ErrorNote error={error} />}
 
     <View style={{ gap: 10, marginTop: 'auto' }}>
       <Button label="БОЛСОН" icon="check" onPress={() => router.navigate('/')} />
       <Button label="ХУВААЛЦАХ" icon="share" tone="outline" onPress={share} />
+      <Button label={deleting ? 'Устгаж байна…' : 'Гүйлт устгах'} tone="quiet" disabled={deleting} busy={deleting} onPress={confirmDelete} />
+      {notDeleted && <Text style={[styles.small, { color: stride.danger, textAlign: 'center' }]}>Гүйлтийг устгаж чадсангүй. Дахин оролдоно уу.</Text>}
     </View>
   </ScrollView>;
 }
@@ -231,14 +292,14 @@ const styles = StyleSheet.create({
   small: { fontFamily: type.textRegular, fontSize: 13, lineHeight: 18, color: stride.muted },
   title: { fontFamily: type.textBold, fontSize: 16, lineHeight: 22, color: stride.ink },
 
-  activeTop: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingBottom: 10, backgroundColor: stride.card, borderBottomWidth: 1, borderBottomColor: stride.line },
-  // Shrinks on short phones so the stop button always stays on screen.
+  // Shrinks on short phones so the buttons always stay on screen.
   activeMap: { flex: 1, minHeight: 140 },
-  activeSheet: { marginTop: -16, gap: 12 },
-  stopArea: { alignItems: 'center', gap: 6 },
-  stop: { width: 84, height: 84, borderRadius: 42, borderWidth: 5, borderColor: stride.halo, backgroundColor: stride.blue, alignItems: 'center', justifyContent: 'center' },
-  stopSquare: { width: 22, height: 22, borderRadius: 5, backgroundColor: stride.card },
-  stopText: { fontFamily: type.textBold, fontSize: 14, lineHeight: 19, color: stride.ink, textTransform: 'uppercase' },
+  activeChips: { position: 'absolute', top: 12, gap: 8 },
+  activeSheet: { marginTop: -16, paddingVertical: 12, gap: 12 },
+  activeButtons: { flexDirection: 'row', gap: 10 },
+  activeButton: { flex: 1, minHeight: 48, paddingHorizontal: 10 },
+  noteLine: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, borderRadius: 12, backgroundColor: stride.dangerWash },
+  split: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   errorBox: { borderRadius: 16, backgroundColor: stride.dangerWash, padding: 14, gap: 10 },
   errorText: { fontFamily: type.textMedium, fontSize: 13, lineHeight: 19, color: stride.danger },
 

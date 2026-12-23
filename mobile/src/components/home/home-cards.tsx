@@ -15,7 +15,7 @@ import { alpha, elevation, radii, space, stride, type } from '@/theme/tokens';
 /** `figure` is `<characterId>-<outfitId>`; null until a runner is chosen. */
 export type Runner = { name: string | null; portrait: string | null; figure: string | null };
 /** Stands in before a runner is chosen, and is labelled as a choice still to make. */
-const FIRST_FIGURE = 'police-look-1';
+const FIRST_FIGURE = 'urban-look-1';
 
 export function HomeHeader({ hello, dateLabel, runner }: { hello: string; dateLabel: string; runner: Runner }) {
   return <View style={styles.header}>
@@ -50,7 +50,7 @@ export function RunHero({ goal, runner }: { goal: HomeStats['goal']; runner: Run
     </View>
     {!runner.figure && <Text style={styles.choose} maxFontSizeMultiplier={1.15}>Дүрээ сонгоорой</Text>}
     <Press accessibilityRole="button" accessibilityLabel="Гүйлт эхлэх дэлгэц рүү очих" onPress={() => router.navigate('/run')} style={styles.start}>
-      <RunningMan size={22} color={stride.blueDeep} />
+      <RunningMan size={22} color={stride.onWhite} />
       <Text style={styles.startText} maxFontSizeMultiplier={1.15}>ГҮЙЛТ ЭХЛЭХ</Text>
     </Press>
   </View>;
@@ -216,14 +216,14 @@ const styles = StyleSheet.create({
   heroClip: { ...StyleSheet.absoluteFill, borderRadius: radii.lg, overflow: 'hidden' },
   heroTop: { flexDirection: 'row', minHeight: 208 },
   heroText: { flex: 1.25, minWidth: 0, justifyContent: 'space-between', paddingTop: space.xs, paddingBottom: space.md },
-  headline: { color: stride.card, lineHeight: 38 },
+  headline: { color: stride.onBlue, lineHeight: 38 },
   pips: { flexDirection: 'row', gap: 6 },
-  pip: { flex: 1, maxWidth: 40, height: 8, borderRadius: radii.pill, backgroundColor: alpha(stride.card, 0.32) },
-  heroNote: { fontFamily: type.textMedium, fontSize: 13, lineHeight: 18, color: stride.card },
+  pip: { flex: 1, maxWidth: 40, height: 8, borderRadius: radii.pill, backgroundColor: alpha(stride.onBlue, 0.32) },
+  heroNote: { fontFamily: type.textMedium, fontSize: 13, lineHeight: 18, color: stride.onBlue },
   figure: { flex: 1, minWidth: 0, marginTop: -space.sm, marginRight: -space.sm, paddingBottom: space.sm },
-  choose: { position: 'absolute', right: space.md, bottom: 56 + space.md + space.sm, overflow: 'hidden', borderRadius: radii.sm, backgroundColor: stride.ink, paddingHorizontal: 10, paddingVertical: 4, fontFamily: type.textSemibold, fontSize: 12, lineHeight: 17, color: stride.card },
-  start: { minHeight: 56, borderRadius: radii.pill, backgroundColor: stride.card, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm },
-  startText: { fontFamily: type.textBold, fontSize: 16, lineHeight: 22, letterSpacing: 0.3, color: stride.blueDeep },
+  choose: { position: 'absolute', right: space.md, bottom: 52 + space.md + space.sm, overflow: 'hidden', borderRadius: radii.sm, backgroundColor: stride.ink, paddingHorizontal: 10, paddingVertical: 4, fontFamily: type.textSemibold, fontSize: 12, lineHeight: 17, color: stride.card },
+  start: { minHeight: 52, borderRadius: radii.pill, backgroundColor: stride.onBlue, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm },
+  startText: { fontFamily: type.textBold, fontSize: 16, lineHeight: 22, letterSpacing: 0.3, color: stride.onWhite },
 
   week: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: space.md },
   bars: { flexDirection: 'row', alignItems: 'flex-end', gap: 6 },

@@ -54,7 +54,7 @@ export default function ProfileScreen() {
         <View style={styles.whoClip}><HexField /></View>
         <View style={styles.whoText}>
           <View>
-            <Display size={30} style={{ color: stride.card, lineHeight: 38 }}>{(name ?? 'Зочин гүйгч').toUpperCase()}</Display>
+            <Display size={30} style={{ color: stride.onBlue, lineHeight: 38 }}>{(name ?? 'Зочин гүйгч').toUpperCase()}</Display>
             <Text style={styles.since} maxFontSizeMultiplier={1.2}>{stats.since}</Text>
           </View>
           <Button label={saved ? 'Дүр солих' : 'Дүр сонгох'} tone="white" onPress={() => router.navigate('/runner')} style={styles.change} />
@@ -82,7 +82,7 @@ export default function ProfileScreen() {
         {Array.from({ length: calendar.offset }, (_, index) => <View key={`before-${index}`} style={styles.cell} />)}
         {calendar.days.map(day => <View key={day.day} style={styles.cell}>
           <View style={[styles.day, day.ran && { backgroundColor: stride.blue }, day.today && !day.ran && styles.today]}>
-            <Text style={[styles.dayText, day.future && { color: stride.idle }, day.ran && { color: stride.card }]} maxFontSizeMultiplier={1}>{day.day}</Text>
+            <Text style={[styles.dayText, day.future && { color: stride.idle }, day.ran && { color: stride.onBlue }]} maxFontSizeMultiplier={1}>{day.day}</Text>
           </View>
         </View>)}
       </View>
@@ -94,7 +94,7 @@ export default function ProfileScreen() {
         const progress = badgeProgress(badge.id, stats);
         return <View key={badge.id} style={styles.badge} accessible accessibilityLabel={`${badge.label}: ${badge.earned ? 'авсан' : progress.label}`}>
           <View style={[styles.mark, { backgroundColor: badge.earned ? stride.blue : stride.track }]}>
-            <Icon name={badgeIcons[badge.id]} size={22} color={badge.earned ? stride.card : stride.faint} />
+            <Icon name={badgeIcons[badge.id]} size={22} color={badge.earned ? stride.onBlue : stride.faint} />
           </View>
           <View style={[styles.badgeBody, index > 0 && styles.line]}>
             <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
@@ -134,7 +134,7 @@ const styles = StyleSheet.create({
   who: { flexDirection: 'row', minHeight: 176, borderTopLeftRadius: radii.lg, borderTopRightRadius: radii.lg, backgroundColor: stride.blue, paddingLeft: space.md },
   whoClip: { ...StyleSheet.absoluteFill, borderTopLeftRadius: radii.lg, borderTopRightRadius: radii.lg, overflow: 'hidden' },
   whoText: { flex: 1.3, minWidth: 0, justifyContent: 'space-between', paddingVertical: space.md, gap: space.md },
-  since: { fontFamily: type.textMedium, fontSize: 13, lineHeight: 18, color: stride.card },
+  since: { fontFamily: type.textMedium, fontSize: 13, lineHeight: 18, color: stride.onBlue },
   change: { alignSelf: 'flex-start', minHeight: 48 },
   figure: { flex: 1, minWidth: 0, marginTop: 12, marginRight: 12 },
   nobody: { alignItems: 'center', justifyContent: 'center' },

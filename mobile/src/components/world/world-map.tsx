@@ -2,10 +2,11 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { palette } from '@/theme/tokens';
+import { openVisits, useProgress } from '@/progress/store';
 import { MAP_SOURCE, MAP_URL } from './map-config';
 import { MapStatus } from './map-status';
 import { useForegroundLocation } from '@/hooks/use-foreground-location';
-import { createMapRoutePayload, type MapLocationPayload } from '@/location/map-location-payload';
+import { createMapMissionsPayload, createMapRoutePayload, type MapLocationPayload } from '@/location/map-location-payload';
 import type { RecordedRoutePoint } from '@/location/route-recording';
 import { createMapTerritoryPayload, type MapTerritory } from '@/territory/map-territory-payload';
 import { parseViewportMessage, sameViewport, useRemoteTerritory, type MapViewport } from '@/territory/remote-cells';
@@ -33,6 +34,8 @@ function WorldMap({
   });
   const payload = JSON.stringify(locationPayload ?? bridgePayload);
   const routePayload = JSON.stringify(createMapRoutePayload(route));
+  const progress = useProgress();
+  const missionsPayload = JSON.stringify(createMapMissionsPayload(openVisits(progress)));
   // The map reports what is on screen (`nudel.viewport`); territory for it comes from
   // this device and the server. Until then the given territory is sent as before.
   const [viewport, setViewport] = useState<MapViewport | null>(null);
@@ -44,6 +47,9 @@ function WorldMap({
   useEffect(() => {
     if (locationReady) webview.current?.postMessage(routePayload);
   }, [locationReady, routePayload]);
+  useEffect(() => {
+    if (locationReady) webview.current?.postMessage(missionsPayload);
+  }, [locationReady, missionsPayload]);
   useEffect(() => {
     if (locationReady && territoryPayload) webview.current?.postMessage(territoryPayload);
   }, [locationReady, territoryPayload]);
@@ -79,8 +85,8 @@ function WorldMap({
       renderLoading={() => <MapStatus />}
       onError={event => setError(event.nativeEvent.description)}
       onHttpError={event => setError(`HTTP ${event.nativeEvent.statusCode}`)}
-      onContentProcessDidTerminate={() => setError('The city renderer was interrupted.')}
-      onRenderProcessGone={() => setError('The city renderer was interrupted.')}
+      onContentProcessDidTerminate={() => setError('Утас зургийг зогсоосон тул дахин нээнэ.')}
+      onRenderProcessGone={() => setError('Утас зургийг зогсоосон тул дахин нээнэ.')}
     />
     {!!error && <MapStatus error={error} onRetry={reload} />}
   </View>;

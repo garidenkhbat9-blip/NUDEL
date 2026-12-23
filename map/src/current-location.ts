@@ -1,3 +1,4 @@
+import { installMissionPoints } from './mission-points';
 import type { CameraOptions, GeoJSONSource, Map } from 'maplibre-gl';
 import type { Feature, LineString } from 'geojson';
 import { ModuleLayer, localPosition, type LayerModule, type ModuleContext, type Origin } from 'maplibre-landmarks';
@@ -361,7 +362,7 @@ export function installCurrentLocation(
   }, coordinates => {
     recordedRoute = coordinates;
     renderRoute();
-  }, onTerritory, onHostConnected);
+  }, onTerritory, onHostConnected, installMissionPoints(map));
   function dispose() {
     location.stop();
     building.dispose();

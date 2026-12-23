@@ -64,8 +64,8 @@ export class OverviewPage {
             h("span", { class: `chip ${eventStatus(e, now) === "live" ? "chip-on" : "chip-soon"}`, text: eventStatus(e, now) === "live" ? "Явагдаж байна" : "Удахгүй" })))))
           : h("p", { class: "empty-note", text: "Төлөвлөсөн эвент алга." })),
         h("section", { class: "panel-block" }, h("h3", { text: "Апп дээр юу ажиллаж байна" }),
-        h("p", { class: "field-note", text: "Газрын зураг уншдаг: объект, нуусан барилга, орчны тохиргоо." }),
-        h("p", { class: "field-note", text: "Апп хараахан уншдаггүй: дүр нээх дүрэм, даалгавар, эвент. Publish хийхэд бичигдэнэ, апп-ын хэсгийг холбосны дараа ажиллана." }))),
+        h("p", { class: "field-note", text: "Газрын зураг: объект, нуусан барилга, орчны тохиргоо." }),
+        h("p", { class: "field-note", text: "Апп: дүр нээх дүрэм, даалгавар, эвент. Publish, push хийсний дараа апп нээгдэхдээ уншина. Аппын шинэ хувилбар хэрэгтэй." }))),
       h("div", { class: "overview-column" },
         h("section", { class: "panel-block" }, h("h3", { text: "Ертөнц ба тоглоом" }),
         h("ul", { class: "stat-list" },

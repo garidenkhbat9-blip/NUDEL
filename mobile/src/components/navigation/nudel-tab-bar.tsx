@@ -44,7 +44,7 @@ const RunTab = memo(function RunTab({ isFocused = false, ...props }: TriggerProp
   return <Pressable {...props} accessibilityRole="tab" accessibilityLabel="Гүйлт" accessibilityHint="Гүйлт эхлэх дэлгэц рүү очно"
     accessibilityState={{ selected: isFocused }} aria-selected={isFocused}
     style={({ pressed }) => [styles.runTab, pressed && styles.pressed]}>
-    <View style={[styles.run, isFocused && { backgroundColor: stride.blue }]}><RunningMan size={28} color={isFocused ? stride.card : stride.ink} /></View>
+    <View style={[styles.run, isFocused && { backgroundColor: stride.blue }]}><RunningMan size={28} color={isFocused ? stride.onBlue : stride.ink} /></View>
     <Text numberOfLines={1} maxFontSizeMultiplier={1.15}
       style={[styles.label, { color: isFocused ? stride.blueDeep : stride.muted, fontFamily: isFocused ? type.textBold : type.textMedium }]}>Гүйлт</Text>
   </Pressable>;

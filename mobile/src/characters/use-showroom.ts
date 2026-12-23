@@ -4,7 +4,8 @@ import { getCharacterRepository } from './catalog';
 import { isEquipped, parseSavedRunner, RUNNER_STORAGE_KEY, savedRunner, type SavedRunner } from './contracts.mjs';
 import type { LoadedRunner } from './repository.mjs';
 import type { CharacterSummary } from '../../packages/runub-characters/src/catalog.mjs';
-import { publishEquipped } from './equipped';
+import { publishEquipped, useEquippedRunner } from './equipped';
+import { progressNow } from '@/progress/store';
 
 export function useShowroom(active: boolean) {
   const [revision, setRevision] = useState(0);
@@ -18,13 +19,19 @@ export function useShowroom(active: boolean) {
   const [loading, setLoading] = useState(true), [saving, setSaving] = useState(false);
   const [error, setError] = useState(''), [notice, setNotice] = useState('');
   const savingRef = useRef(false), mounted = useRef(true);
+  // A runner put on elsewhere (the starter, an unlock) is the one worn here too.
+  const worn = useEquippedRunner().saved, [seen, setSeen] = useState(worn);
+  if (worn !== seen) { setSeen(worn); if (worn) setSaved(worn); }
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
     if (!active || entries.length) return;
     let cancelled = false;
     (async () => {
       const repository = getCharacterRepository();
-      const { snapshot, entries: discovered } = await repository.discover();
+      const { snapshot, entries: found } = await repository.discover();
+      // In the order they unlock, so the next one to earn stands right after the open ones.
+      const { rules } = progressNow().content, need = (id: string) => rules[id]?.[0] ?? 0;
+      const discovered = [...found].sort((a, b) => need(a.characterId) - need(b.characterId));
       let restored: SavedRunner | null = null, message = '';
       try {
         const raw = await AsyncStorage.getItem(RUNNER_STORAGE_KEY);

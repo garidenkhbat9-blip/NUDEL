@@ -1,4 +1,5 @@
 import type { RunSqlConnection, RunSqlDatabase } from '@/location/run-storage-core';
+import { routeSegments, type RunPause } from '@/location/route-recording';
 import { routeToCells, TERRITORY_RESOLUTION, type TerritoryPoint } from './cells';
 
 /**
@@ -57,6 +58,19 @@ function fromRow(row: CaptureRow, total: number): RunTerritory {
   return { runId: row.run_id, cells: parseCells(row.cells), fresh: parseCells(row.fresh), total };
 }
 
+/** The cells of a saved run. The gap a pause leaves in the route is not filled in. */
+export async function readRunCells(
+  connection: RunSqlConnection, runId: string, resolution = TERRITORY_RESOLUTION,
+): Promise<string[]> {
+  const route = await connection.getAllAsync<TerritoryPoint & { timestamp: number }>(
+    `SELECT latitude, longitude, timestamp FROM route_points
+     WHERE run_id = ? ORDER BY timestamp ASC, id ASC`,
+    runId,
+  );
+  const pauses = await connection.getAllAsync<RunPause>('SELECT paused_at, resumed_at FROM run_pauses WHERE run_id = ?', runId);
+  return [...new Set(routeSegments(route, pauses).flatMap(segment => routeToCells(segment, resolution)))];
+}
+
 /** Upserts the cells and returns the ones that were not owned before. */
 export async function upsertTerritoryCells(
   connection: RunSqlConnection,
@@ -107,13 +121,8 @@ export async function captureRunTerritory(
     );
     if (!run || run.status !== 'completed') return;
 
-    const route = await transaction.getAllAsync<TerritoryPoint>(
-      `SELECT latitude, longitude FROM route_points
-       WHERE run_id = ? ORDER BY timestamp ASC, id ASC`,
-      runId,
-    );
     const capturedAt = run.ended_at ?? Date.now();
-    const cells = routeToCells(route);
+    const cells = await readRunCells(transaction, runId);
     const fresh = await upsertTerritoryCells(transaction, cells, capturedAt);
     await transaction.runAsync(
       'INSERT INTO territory_run_captures (run_id, captured_at, cells, fresh) VALUES (?, ?, ?, ?)',
@@ -122,6 +131,29 @@ export async function captureRunTerritory(
     result.value = { runId, cells, fresh, total: await countCells(transaction) };
   });
   return result.value;
+}
+
+/** Counts every completed run's territory again, oldest first. Runs and route points are only read. */
+export async function rebuildTerritory(transaction: RunSqlConnection, resolution = TERRITORY_RESOLUTION): Promise<void> {
+  const previous = new Map((await transaction.getAllAsync<{ run_id: string; captured_at: number }>(
+    'SELECT run_id, captured_at FROM territory_run_captures',
+  )).map(row => [row.run_id, row.captured_at]));
+  const runs = await transaction.getAllAsync<{ id: string; started_at: number; ended_at: number | null }>(
+    `SELECT id, started_at, ended_at FROM runs WHERE status = 'completed'
+     ORDER BY COALESCE(ended_at, started_at) ASC, started_at ASC`,
+  );
+
+  await transaction.runAsync('DELETE FROM territory_run_captures');
+  await transaction.runAsync('DELETE FROM territory_cells_local');
+  for (const run of runs) {
+    const capturedAt = previous.get(run.id) ?? run.ended_at ?? run.started_at;
+    const cells = await readRunCells(transaction, run.id, resolution);
+    const fresh = await upsertTerritoryCells(transaction, cells, capturedAt);
+    await transaction.runAsync(
+      'INSERT INTO territory_run_captures (run_id, captured_at, cells, fresh) VALUES (?, ?, ?, ?)',
+      run.id, capturedAt, JSON.stringify(cells), JSON.stringify(fresh),
+    );
+  }
 }
 
 /**
@@ -142,30 +174,7 @@ export async function migrateTerritoryResolution(
     );
     if (stored?.value === String(resolution)) return;
 
-    const previous = new Map((await transaction.getAllAsync<{ run_id: string; captured_at: number }>(
-      'SELECT run_id, captured_at FROM territory_run_captures',
-    )).map(row => [row.run_id, row.captured_at]));
-    const runs = await transaction.getAllAsync<{ id: string; started_at: number; ended_at: number | null }>(
-      `SELECT id, started_at, ended_at FROM runs WHERE status = 'completed'
-       ORDER BY COALESCE(ended_at, started_at) ASC, started_at ASC`,
-    );
-
-    await transaction.runAsync('DELETE FROM territory_run_captures');
-    await transaction.runAsync('DELETE FROM territory_cells_local');
-    for (const run of runs) {
-      const route = await transaction.getAllAsync<TerritoryPoint>(
-        `SELECT latitude, longitude FROM route_points
-         WHERE run_id = ? ORDER BY timestamp ASC, id ASC`,
-        run.id,
-      );
-      const capturedAt = previous.get(run.id) ?? run.ended_at ?? run.started_at;
-      const cells = routeToCells(route, resolution);
-      const fresh = await upsertTerritoryCells(transaction, cells, capturedAt);
-      await transaction.runAsync(
-        'INSERT INTO territory_run_captures (run_id, captured_at, cells, fresh) VALUES (?, ?, ?, ?)',
-        run.id, capturedAt, JSON.stringify(cells), JSON.stringify(fresh),
-      );
-    }
+    await rebuildTerritory(transaction, resolution);
     await transaction.runAsync(
       "INSERT OR REPLACE INTO territory_meta (key, value) VALUES ('resolution', ?)",
       String(resolution),

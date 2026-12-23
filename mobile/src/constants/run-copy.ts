@@ -14,6 +14,7 @@ export const runCopy = {
 
   ready: {
     start: 'Эхлэх',
+    startShort: 'Эхлэх',
     startHint: 'Гүйлтийн хугацаа, замыг бичиж эхэлнэ',
     note: 'Гүйлт зөвхөн энэ утсанд хадгалагдана. Өөр апп руу шилжихэд ч зам тасрахгүй байлгахын тулд байршлын зөвшөөрлийг «Үргэлж» болгоно уу.',
     waiting: 'Түр хүлээнэ үү…',
@@ -31,6 +32,10 @@ export const runCopy = {
     stopping: 'Дуусгаж байна…',
     stopQuestion: 'Гүйлтийг дуусгах уу?',
     keepRunning: 'Үргэлжлүүлэх',
+    pause: 'Түр зогсоох',
+    resume: 'Цааш гүйх',
+    screenOn: 'Дэлгэцээ асаалттай байлгаарай',
+    paused: 'Түр зогссон',
     startedAt: (when: string) => `Эхэлсэн: ${when}`,
     retry: 'GPS дахин холбох',
     retryPermission: 'GPS зөвшөөрөл дахин хүсэх',
@@ -100,6 +105,7 @@ export const runErrorReasons: readonly (readonly [string, string, string])[] = [
   ['Could not save this GPS point: ', '', 'GPS цэгийг хадгалж чадсангүй.'],
   ['Could not refresh the saved route: ', '', 'Замыг шинэчилж чадсангүй.'],
   ['Run saved, but background GPS could not be stopped: ', '', 'Гүйлт хадгалагдсан ч дэвсгэрийн GPS унтарсангүй.'],
+  ['Could not pause or resume: ', '', 'Түр зогсоолтыг хадгалж чадсангүй. Дахин дарна уу.'],
   ['Could not open the saved run: ', '', 'Гүйлтийг нээж чадсангүй.'],
   ['Run saved, but its territory could not be counted: ', '', 'Гүйлт хадгалагдсан ч эзэмшсэн нутгийг тоолж чадсангүй.'],
 ];

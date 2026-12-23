@@ -1,5 +1,5 @@
 import * as Location from 'expo-location';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import {
   startBackgroundRunTracking,
@@ -13,14 +13,20 @@ import {
   getRecentRuns,
   getRecoverableRun,
   getStoredRun,
+  deleteStoredRun,
   getStoredRunTerritory,
+  pauseStoredRun,
+  resumeStoredRun,
 } from '@/location/run-storage';
 import type { RunTerritory } from '@/territory/territory-storage-core';
-import type { RecordedRoutePoint } from '@/location/route-recording';
+import type { RecordedRoutePoint, RunPause } from '@/location/route-recording';
+import { settleRuns } from '@/progress/store';
+import { runsChanged } from '@/stats/runs-version';
 import type { StoredRun } from '@/location/run-storage-core';
-import { elapsedSecondsSince } from '@/location/run-time';
+import { runSplits } from '@/location/run-splits';
+import { elapsedSecondsSince, pausedMs } from '@/location/run-time';
 import { within } from '@/location/within';
-import { requestCloudSync } from '@/sync/activity-sync';
+import { deleteCloudRun, requestCloudSync } from '@/sync/activity-sync';
 import { useForegroundLocation } from './use-foreground-location';
 
 const STOP_GPS_LIMIT_MS = 3000;
@@ -43,6 +49,9 @@ async function requireBackgroundPermission() {
   if (!background.granted) throw new Error('Background location permission is not enabled.');
 }
 
+const runningSeconds = (startedAt: number, pauses: readonly RunPause[], now: number) =>
+  elapsedSecondsSince(startedAt, now - pausedMs(pauses, now));
+
 export function useRunRecording() {
   const [recording, setRecording] = useState(false);
   const recordingRef = useRef(false);
@@ -53,9 +62,15 @@ export function useRunRecording() {
   const startedAt = useRef<number | null>(null);
   const backgroundStarted = useRef(false);
   const [runStartedAt, setRunStartedAt] = useState<number | null>(null);
+  const [shownRunId, setShownRunId] = useState<string | null>(null);
+  /** While a pause is being saved, a read of the old state must not undo it on screen. */
+  const pausing = useRef(false);
   const [hasSession, setHasSession] = useState(false);
   const [route, setRoute] = useState<readonly RecordedRoutePoint[]>([]);
   const routeRef = useRef<readonly RecordedRoutePoint[]>([]);
+  const [pauses, setPauses] = useState<readonly RunPause[]>([]);
+  const pausesRef = useRef<readonly RunPause[]>([]);
+  const showPauses = useCallback((next: readonly RunPause[]) => { pausesRef.current = next; setPauses(next); }, []);
   const [distanceMeters, setDistanceMeters] = useState(0);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [savedRuns, setSavedRuns] = useState<StoredRun[]>([]);
@@ -76,19 +91,22 @@ export function useRunRecording() {
     duration: number;
     status: string;
     route: RecordedRoutePoint[];
+    pauses: RunPause[];
   }) => {
     runId.current = run.id;
+    setShownRunId(run.id);
     startedAt.current = run.started_at;
     setRunStartedAt(run.started_at);
     routeRef.current = run.route;
     setRoute(run.route);
     setDistanceMeters(run.distance);
+    showPauses(run.pauses);
     setElapsedSeconds(run.status === 'active'
-      ? elapsedSecondsSince(run.started_at, Date.now(), run.duration)
+      ? runningSeconds(run.started_at, run.pauses, Date.now())
       : run.duration);
     setHasSession(true);
     setTerritory(current => current?.runId === run.id ? current : null);
-  }, []);
+  }, [showPauses]);
 
   const refreshSavedRuns = useCallback(async () => {
     setSavedRuns(await getRecentRuns(8));
@@ -97,8 +115,9 @@ export function useRunRecording() {
   const refreshCurrentRun = useCallback(async () => {
     const id = runId.current;
     if (!id) return;
+    const known = pausesRef.current;
     const current = await getStoredRun(id);
-    if (current) showRun(current);
+    if (current && !pausing.current && pausesRef.current === known && runId.current === id) showRun(current);
   }, [showRun]);
 
   useEffect(() => {
@@ -146,7 +165,7 @@ export function useRunRecording() {
     if (!recording || startedAt.current === null) return;
     const updateElapsed = () => {
       if (startedAt.current !== null) {
-        setElapsedSeconds(elapsedSecondsSince(startedAt.current, Date.now()));
+        setElapsedSeconds(runningSeconds(startedAt.current, pausesRef.current, Date.now()));
       }
     };
     updateElapsed();
@@ -227,11 +246,13 @@ export function useRunRecording() {
       }
 
       runId.current = id;
+      setShownRunId(id);
       startedAt.current = started;
       setRunStartedAt(started);
       recordingRef.current = true;
       routeRef.current = [];
       setRoute([]);
+      showPauses([]);
       setTerritory(null);
       setDistanceMeters(0);
       setElapsedSeconds(0);
@@ -248,7 +269,7 @@ export function useRunRecording() {
       operationInProgress.current = false;
       setBusy(false);
     }
-  }, [busy, initialized, refreshSavedRuns]);
+  }, [busy, initialized, refreshSavedRuns, showPauses]);
 
   const stop = useCallback(async () => {
     const pressedAt = Date.now();
@@ -289,7 +310,7 @@ export function useRunRecording() {
       setRecording(false);
       setElapsedSeconds(startedAt.current === null
         ? 0
-        : elapsedSecondsSince(startedAt.current, pressedAt));
+        : runningSeconds(startedAt.current, pausesRef.current, pressedAt));
       // Where background GPS never started there is nothing left running to report.
       if (gpsError && backgroundStarted.current) {
         setRecordingError(`Run saved, but background GPS could not be stopped: ${messageOf(gpsError)}`);
@@ -305,6 +326,10 @@ export function useRunRecording() {
         log(`territory not counted: ${messageOf(error)}`);
         setRecordingError(current => current ?? `Run saved, but its territory could not be counted: ${messageOf(error)}`);
       }
+
+      // Unlocks, missions and events; the screens then read the new totals.
+      await within(settleRuns(), SAVE_LIMIT_MS, 'The database did not respond.').catch(() => undefined);
+      runsChanged();
 
       // Not awaited: the cloud is optional and retries on its own when offline.
       requestCloudSync();
@@ -328,6 +353,23 @@ export function useRunRecording() {
     }
   }, [refreshCurrentRun, refreshSavedRuns]);
 
+  /** The clock stops or starts at the tap; if that cannot be saved, it goes back. */
+  const setPaused = useCallback(async (pause: boolean) => {
+    const id = runId.current, before = pausesRef.current, at = Date.now();
+    const open = before.some(item => item.resumed_at === null);
+    if (!recordingRef.current || !id || open === pause) return;
+    showPauses(pause ? [...before, { paused_at: at, resumed_at: null }] : before.map(item => item.resumed_at === null ? { ...item, resumed_at: at } : item));
+    pausing.current = true;
+    try {
+      await (pause ? pauseStoredRun(id, at) : resumeStoredRun(id, at));
+    } catch (error) {
+      showPauses(before);
+      setRecordingError(`Could not pause or resume: ${messageOf(error)}`);
+    } finally {
+      pausing.current = false;
+    }
+  }, [showPauses]);
+
   const openSavedRun = useCallback(async (id: string) => {
     if (recordingRef.current || operationInProgress.current || busy) return false;
     operationInProgress.current = true;
@@ -347,6 +389,28 @@ export function useRunRecording() {
       setBusy(false);
     }
   }, [busy, showRun]);
+
+  /** Deletes the finished run on display, here and (when it was sent) in the cloud. */
+  const deleteRun = useCallback(async () => {
+    const id = runId.current;
+    if (recordingRef.current || operationInProgress.current || !id) return false;
+    operationInProgress.current = true;
+    setBusy(true);
+    try {
+      if (!await deleteStoredRun(id)) return false;
+      deleteCloudRun(id);
+      await settleRuns();
+      runsChanged();
+      void refreshSavedRuns().catch(() => undefined);
+      return true;
+    } catch (error) {
+      console.log(`[NUDEL delete] ${messageOf(error)}`);
+      return false;
+    } finally {
+      operationInProgress.current = false;
+      setBusy(false);
+    }
+  }, [refreshSavedRuns]);
 
   const retryTracking = useCallback(async () => {
     retryForeground();
@@ -380,6 +444,7 @@ export function useRunRecording() {
   }, [retryForeground]);
 
   const distanceKm = distanceMeters / 1000;
+  const splits = useMemo(() => runStartedAt === null ? [] : runSplits(route, pauses, runStartedAt), [route, pauses, runStartedAt]);
   return {
     recording,
     hasSession,
@@ -388,6 +453,10 @@ export function useRunRecording() {
     distanceKm,
     elapsedSeconds,
     startedAt: runStartedAt,
+    runId: shownRunId,
+    splits,
+    paused: recording && pauses.some(pause => pause.resumed_at === null),
+    setPaused,
     paceSecondsPerKm: distanceKm > 0 ? elapsedSeconds / distanceKm : null,
     savedRuns,
     territory,
@@ -398,6 +467,7 @@ export function useRunRecording() {
     start,
     stop,
     openSavedRun,
+    deleteRun,
     retryTracking,
   };
 }

@@ -29,9 +29,9 @@ function usePortrait(entry: CharacterSummary | undefined, outfitId?: string, ass
 /**
  * One tile in the grid: a runner, an outfit or a motion.
  * Selected (previewing) has a blue edge; equipped has an ink edge and says so.
- * Nothing in the catalog is locked, so no tile shows a lock.
+ * A locked look is dimmed and says at how many kilometres it opens; it can still be looked at.
  */
-export const RunnerCard = memo(function RunnerCard({ name, entry, outfitId, assetVersion, mark, selected, equipped, onPress, label }: {
+export const RunnerCard = memo(function RunnerCard({ name, entry, outfitId, assetVersion, mark, selected, equipped, lockedAt, onPress, label }: {
   name: string;
   entry?: CharacterSummary;
   outfitId?: string;
@@ -40,21 +40,24 @@ export const RunnerCard = memo(function RunnerCard({ name, entry, outfitId, asse
   mark?: string;
   selected: boolean;
   equipped: boolean;
+  /** Kilometres that open it; undefined when it is open. */
+  lockedAt?: number;
   onPress: () => void;
   label: string;
 }) {
   const uri = usePortrait(mark ? undefined : entry, outfitId, assetVersion);
-  return <Press accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected }} aria-pressed={selected}
+  return <Press accessibilityRole="button" accessibilityLabel={lockedAt === undefined ? label : `${label}. Түгжээтэй, ${lockedAt} км-т нээгдэнэ`} accessibilityState={{ selected }} aria-pressed={selected}
     onPress={onPress}
     style={[styles.card, equipped && styles.equipped, selected && styles.selected]}>
-    <View style={styles.art}>
+    <View style={[styles.art, lockedAt !== undefined && { opacity: 0.45 }]}>
       {mark
         ? <Text style={styles.mark}>{mark}</Text>
         : uri
           ? <Image source={{ uri }} contentFit="contain" recyclingKey={`${entry?.characterId}/${outfitId ?? ''}`} cachePolicy="memory-disk" style={styles.image} />
           : <Text style={styles.initial}>{name.slice(0, 1)}</Text>}
     </View>
-    <Text style={styles.name} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{equipped ? 'Сонгосон' : name}</Text>
+    <Text style={styles.name} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{equipped ? 'Сонгосон' : lockedAt !== undefined ? `${lockedAt} км` : name}</Text>
+    {lockedAt !== undefined && <View style={styles.check}><Icon name="lock" size={11} color={stride.card} /></View>}
     {equipped && <View style={styles.check}><Icon name="check" size={12} color={stride.card} /></View>}
   </Press>;
 });

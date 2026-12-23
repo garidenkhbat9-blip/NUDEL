@@ -76,6 +76,12 @@ export default function RunScreen() {
     void run.stop();
   }
 
+  async function deleteRun() {
+    const deleted = await run.deleteRun();
+    if (deleted) { setShowSummary(false); router.navigate('/'); }
+    return deleted;
+  }
+
   const waiting = startRequested || !initialized || busy;
 
   if (visiblePhase === 'ready') {
@@ -94,16 +100,18 @@ export default function RunScreen() {
   return <View style={{ flex: 1, backgroundColor: stride.canvas }}>
     <Reveal key={visiblePhase} style={{ flex: 1 }}>
       {visiblePhase === 'active' ? <ActiveRunPreview
-        startedAt={run.startedAt}
         distanceKm={run.distanceKm}
         elapsedSeconds={run.elapsedSeconds}
         paceSecondsPerKm={run.paceSecondsPerKm}
         route={run.route}
+        splits={run.splits}
         locationPayload={run.bridgePayload}
         status={run.status}
         error={run.error}
         canAskAgain={run.canAskAgain}
         busy={busy}
+        paused={run.paused}
+        onPause={pause => void run.setPaused(pause)}
         onStop={stopRun}
         onRetry={run.retryTracking}
       /> : <RunSummaryPreview
@@ -116,6 +124,8 @@ export default function RunScreen() {
         route={run.route}
         locationPayload={run.bridgePayload}
         territory={run.territory}
+        splits={run.splits}
+        onDelete={deleteRun}
         error={run.error}
       />}
     </Reveal>

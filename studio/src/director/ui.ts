@@ -84,8 +84,8 @@ export function portrait(runner: string, look = 0): HTMLImageElement {
   return img;
 }
 
-/** Shown where the published setting has no reader in the app yet. */
-export const notInAppYet = () => h("p", { class: "field-note", text: "Апп үүнийг хараахан уншдаггүй: publish хийхэд бичигдээд, апп-ын хэсгийг холбосны дараа ажиллана." });
+/** How a change here reaches the phones. */
+export const reachesApp = () => h("p", { class: "field-note", text: "Publish, push хийсний дараа апп нээгдэхдээ (интернэттэй үед) шинээр уншина." });
 
 const num = new Intl.NumberFormat("mn-MN", { maximumFractionDigits: 1 });
 export const km = (n: number) => `${num.format(n)} км`;

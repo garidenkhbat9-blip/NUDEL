@@ -16,6 +16,20 @@ export type MapRoutePayload = {
   coordinates: [longitude: number, latitude: number][];
 };
 
+/** Points of the open "visit" missions, for the map to flag. */
+export type MapMissionsPayload = {
+  type: 'nudel.missions';
+  version: 1;
+  points: { lng: number; lat: number; label: string; done: boolean }[];
+};
+
+export function createMapMissionsPayload(missions: readonly { points: readonly { lng: number; lat: number }[] }[]): MapMissionsPayload {
+  return {
+    type: 'nudel.missions', version: 1,
+    points: missions.flatMap(mission => mission.points.map((point, index) => ({ ...point, label: String(index + 1), done: false }))).slice(0, 60),
+  };
+}
+
 export function createMapLocationPayload(state: ForegroundLocationState, now = Date.now()): MapLocationPayload {
   // Recheck freshness at serialization time, even if the last hook render was ready.
   const status = state.status === 'ready' && state.location ? readingStatus(state.location, now) : state.status;

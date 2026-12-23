@@ -8,6 +8,10 @@ import { Icon } from '@/components/ui/icon';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useScreenActive } from '@/hooks/use-screen-active';
 import { BAR_RISE, Button, Chip, LargeTitle, Press, Segment } from '@/components/ui/stride';
+import { lookOf, outfitOf, RUNNERS } from '@/progress/content';
+import { isLookOpen, isRunnerOpen } from '@/progress/progress';
+import { useProgress } from '@/progress/store';
+import { Bar, kmText } from '@/components/progress/progress-cards';
 import { elevation, palette, radii, space, stride, type } from '@/theme/tokens';
 
 /** Cards in the rail; the fourth one is cut by the edge, so it reads as a row that goes on. */
@@ -37,7 +41,7 @@ const notices: Record<string, string> = {
 };
 const translate = (text: string) => notices[text] ?? (text.endsWith('is ready for your next adventure.') ? 'Дүр сонгогдлоо.' : text);
 
-type Tile = { key: string; name: string; label: string; selected: boolean; equipped: boolean; onPress: () => void; entryIndex?: number; outfitId?: string; mark?: string };
+type Tile = { key: string; name: string; label: string; selected: boolean; equipped: boolean; lockedAt?: number; onPress: () => void; entryIndex?: number; outfitId?: string; mark?: string };
 
 export default function RunnerScreen() {
   const active = useScreenActive(), reduced = useReducedMotion(), insets = useSafeAreaInsets();
@@ -50,6 +54,13 @@ export default function RunnerScreen() {
   const selected = showroom.entries[showroom.index];
   const manifest = showroom.manifest?.characterId === selected?.characterId ? showroom.manifest : undefined;
   const saved = showroom.saved?.selection;
+  const { progress, content, km, ready } = useProgress();
+  // Whoever is worn is open, whatever the kilometres say.
+  const lookOpen = (id: string, look: number) => !ready || isLookOpen(progress, id, look) || (saved?.characterId === id && saved.outfitId === outfitOf(look));
+  const need = (id: string, look: number) => content.rules[id]?.[look] ?? 0;
+  const shown = selected && showroom.runner ? { id: selected.characterId, look: lookOf(showroom.runner.selection.outfitId) } : null;
+  const locked = !!shown && !lookOpen(shown.id, shown.look);
+  const openCount = RUNNERS.filter(runner => isRunnerOpen(progress, runner.id)).length;
 
   function choose(index: number) {
     if (index !== showroom.index) { showroom.choose(index); setAnimation('idle'); }
@@ -63,12 +74,14 @@ export default function RunnerScreen() {
       key: entry.characterId, name: entry.name, label: `${entry.name} дүрийг үзэх`, entryIndex: index,
       selected: index === showroom.index,
       equipped: saved?.characterId === entry.characterId,
+      lockedAt: !ready || saved?.characterId === entry.characterId || isRunnerOpen(progress, entry.characterId) ? undefined : need(entry.characterId, 0),
       onPress: () => choose(index),
     }));
     if (section === 'outfits') return (manifest?.outfits ?? []).map(outfit => ({
       key: outfit.outfitId, name: outfit.name, label: `${outfit.name} хувцсыг үзэх`, entryIndex: showroom.index, outfitId: outfit.outfitId,
       selected: showroom.runner?.selection.outfitId === outfit.outfitId,
       equipped: saved?.characterId === selected?.characterId && saved?.outfitId === outfit.outfitId,
+      lockedAt: selected && !lookOpen(selected.characterId, lookOf(outfit.outfitId)) ? need(selected.characterId, lookOf(outfit.outfitId)) : undefined,
       onPress: () => showroom.chooseOutfit(outfit.outfitId),
     }));
     return motions.map(motion => ({
@@ -77,7 +90,7 @@ export default function RunnerScreen() {
     }));
     // choose closes over showroom; listing showroom's parts keeps this in step.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [section, showroom.entries, showroom.index, showroom.runner, showroom.chooseOutfit, manifest, saved, selected, animation]);
+  }, [section, showroom.entries, showroom.index, showroom.runner, showroom.chooseOutfit, manifest, saved, selected, animation, progress, content, ready]);
 
   // Swiping the stage or tapping the arrow keeps the chosen card in view.
   const place = section === 'characters' ? showroom.index : 0;
@@ -86,12 +99,12 @@ export default function RunnerScreen() {
   }, [place, section, width, reduced]);
 
   const equipLabel = showroom.equipped ? 'СОНГОСОН' : showroom.saving ? 'ХАДГАЛЖ БАЙНА…' : 'СОНГОХ';
-  const equipDisabled = showroom.equipped || !showroom.canEquip;
+  const equipDisabled = showroom.equipped || locked || !showroom.canEquip;
 
   // Nothing here scrolls away: the stage, the choices and the button are always in reach.
   return <View style={[styles.screen, { paddingTop: insets.top + space.sm }]}>
     <View style={{ paddingLeft: insets.left + space.md, paddingRight: insets.right + space.md }}>
-      <LargeTitle title="ДҮР СОНГОЛТ" right={showroom.entries.length > 0 && <Text style={styles.count}>{showroom.index + 1}/{showroom.entries.length}</Text>} />
+      <LargeTitle title="ДҮР СОНГОЛТ" right={showroom.entries.length > 0 && <Text style={styles.count}>{openCount}/{showroom.entries.length} нээлттэй</Text>} />
     </View>
 
     <View style={[styles.stageShadow, { marginLeft: insets.left + space.md, marginRight: insets.right + space.md }]}>
@@ -123,15 +136,24 @@ export default function RunnerScreen() {
         <RunnerCard name={tile.name} label={tile.label} mark={tile.mark}
           entry={tile.entryIndex !== undefined ? showroom.entries[tile.entryIndex] : undefined}
           outfitId={tile.outfitId} assetVersion={manifest?.assetVersion}
-          selected={tile.selected} equipped={tile.equipped} onPress={tile.onPress} />
+          selected={tile.selected} equipped={tile.equipped} lockedAt={tile.lockedAt} onPress={tile.onPress} />
       </View>)}
     </ScrollView>
 
     <View style={{ gap: space.sm, paddingLeft: insets.left + space.md, paddingRight: insets.right + space.md }}>
       {!!showroom.notice && !showroom.equipped && <Text accessibilityLiveRegion="polite" style={styles.notice} numberOfLines={2}>{translate(showroom.notice)}</Text>}
       {section === 'animations' && reduced && <Text style={styles.notice}>Хөдөлгөөн багасгах тохиргоо асаалттай тул зөвхөн байрлалыг харуулна.</Text>}
-      <Button label={equipLabel} icon={showroom.equipped ? 'check' : undefined} onPress={() => void showroom.equip()} disabled={equipDisabled} busy={showroom.saving}
-        style={showroom.equipped && styles.equipped} />
+      {locked && shown
+        ? <View style={styles.locked} accessible accessibilityLabel={`Түгжээтэй. ${kmText(need(shown.id, shown.look))} км-т нээгдэнэ, одоо ${kmText(km)} км`}>
+          <View style={styles.lockedRow}>
+            <Icon name="lock" size={18} color={stride.ink} />
+            <Text style={styles.lockedText} numberOfLines={1}>{kmText(need(shown.id, shown.look))} км-т нээгдэнэ</Text>
+            <Text style={styles.notice}>{kmText(km)} км</Text>
+          </View>
+          <Bar done={Math.min(1, km / Math.max(0.001, need(shown.id, shown.look)))} />
+        </View>
+        : <Button label={equipLabel} icon={showroom.equipped ? 'check' : undefined} onPress={() => void showroom.equip()} disabled={equipDisabled} busy={showroom.saving}
+        style={showroom.equipped && styles.equipped} />}
     </View>
   </View>;
 }
@@ -139,7 +161,7 @@ export default function RunnerScreen() {
 const styles = StyleSheet.create({
   // The gap below clears the bar's raised run button.
   screen: { flex: 1, backgroundColor: stride.wash, gap: 12, paddingBottom: BAR_RISE + 12 },
-  count: { fontFamily: type.metric, fontSize: 15, lineHeight: 20, color: stride.muted },
+  count: { fontFamily: type.textSemibold, fontSize: 14, lineHeight: 20, color: stride.muted },
 
   stageShadow: { flex: 1, minHeight: 180, borderRadius: radii.lg, backgroundColor: palette.midnight, ...elevation.high },
   stage: { flex: 1, borderRadius: radii.lg, overflow: 'hidden' },
@@ -155,5 +177,9 @@ const styles = StyleSheet.create({
   rail: { flexGrow: 0, flexShrink: 0, marginVertical: -space.xs },
   railContent: { gap: GAP, paddingVertical: space.sm },
   notice: { fontFamily: type.textRegular, fontSize: 13, lineHeight: 18, color: stride.muted, textAlign: 'center' },
-  equipped: { opacity: 1, backgroundColor: stride.ink },
+  equipped: { opacity: 1, backgroundColor: palette.ink },
+  // As tall as the button it replaces, so nothing moves while swiping.
+  locked: { minHeight: 52, justifyContent: 'center', gap: 8 },
+  lockedRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  lockedText: { flex: 1, fontFamily: type.textBold, fontSize: 15, lineHeight: 20, color: stride.ink },
 });

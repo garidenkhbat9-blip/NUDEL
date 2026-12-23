@@ -423,3 +423,19 @@ html[data-visual-mode="neon"] .game-panel {
     font-size: 22px;
   }
 }
+
+/* Where an open mission wants the runner to go (mission-points.ts). */
+.mission-point {
+  box-sizing: border-box;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border: 2px solid #0b1220;
+  border-radius: 14px 14px 14px 2px;
+  background: #f5cb74;
+  color: #0b1220;
+  font: 700 13px/24px system-ui, sans-serif;
+  text-align: center;
+  pointer-events: none;
+}
+.mission-point[data-done="true"] { background: #70e4c4; }

@@ -3,10 +3,13 @@ import {
   appendLocationToActiveRun,
   completeRun,
   createRun,
+  deleteFinishedRun,
   getActiveRun,
   getRunWithRoute,
   interruptRun,
   listRuns,
+  pauseRun,
+  resumeRun,
   RUN_DATABASE_SCHEMA,
   type RunSqlDatabase,
 } from './run-storage-core';
@@ -16,9 +19,10 @@ import {
   getRunTerritory,
   listLocalTerritoryCells,
   migrateTerritoryResolution,
+  rebuildTerritory,
   TERRITORY_DATABASE_SCHEMA,
 } from '@/territory/territory-storage-core';
-import { readHomeStatsSource, readProfileSource } from '@/stats/stats-storage-core';
+import { readHomeStatsSource, readProfileSource, readProgressRuns } from '@/stats/stats-storage-core';
 import {
   countSyncedRuns,
   ensureSyncColumn,
@@ -117,6 +121,20 @@ export async function completeStoredRun(id: string, endedAt: number) {
   return aheadOfWrites(database => completeRun(database, id, endedAt));
 }
 
+/** Pausing and resuming go ahead of queued GPS writes too: the clock must follow the finger. */
+export async function pauseStoredRun(id: string, at: number) {
+  return aheadOfWrites(database => pauseRun(database, id, at));
+}
+
+export async function resumeStoredRun(id: string, at: number) {
+  return aheadOfWrites(database => resumeRun(database, id, at));
+}
+
+/** Removes a finished run and gives back the territory only it had captured. */
+export async function deleteStoredRun(id: string) {
+  return inTurn(database => deleteFinishedRun(database, id, rebuildTerritory));
+}
+
 export async function appendLocationToStoredActiveRun(latitude: number, longitude: number, accuracy: number | null, timestamp: number, speed: number | null = null) {
   return inTurn(database => appendLocationToActiveRun(database, {
     latitude, longitude, accuracy, timestamp, heading: null, speed,
@@ -166,6 +184,11 @@ export async function markStoredActivitiesSynced(ids: readonly string[], syncedA
 
 export async function getSyncedRunCount() {
   return countSyncedRuns(await storage());
+}
+
+/** Every finished run for unlocks, missions and events. Read-only. */
+export async function getProgressRuns() {
+  return readProgressRuns(await storage());
 }
 
 /** Every finished run for the Profile screen. Read-only. */

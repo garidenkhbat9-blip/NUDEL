@@ -52,7 +52,7 @@ export function HexField() {
     return { points, fill: [0.05, 0.02, 0.09, 0.03, 0.06][(row * 3 + column * 7) % 5] };
   });
   return <Svg style={StyleSheet.absoluteFill} width={700} height={360}>
-    {cells.map((cell, index) => <Polygon key={index} points={cell.points} fill={stride.card} fillOpacity={cell.fill} />)}
+    {cells.map((cell, index) => <Polygon key={index} points={cell.points} fill={stride.onBlue} fillOpacity={cell.fill} />)}
   </Svg>;
 }
 
@@ -83,7 +83,7 @@ export function Chip({ label, icon, tone = 'plain', style }: {
     green: { backgroundColor: stride.greenWash, borderColor: stride.greenWash, color: stride.green },
     blue: { backgroundColor: stride.blueWash, borderColor: stride.blueWash, color: stride.blueDeep },
     ink: { backgroundColor: stride.ink, borderColor: stride.ink, color: stride.card },
-    solid: { backgroundColor: stride.blueDeep, borderColor: stride.blueDeep, color: stride.card },
+    solid: { backgroundColor: stride.onWhite, borderColor: stride.onWhite, color: stride.onBlue },
   }[tone];
   return <View style={[styles.chip, { backgroundColor: look.backgroundColor, borderColor: look.borderColor }, style]}>
     {icon && <Icon name={icon} size={15} color={look.color} />}
@@ -93,12 +93,12 @@ export function Chip({ label, icon, tone = 'plain', style }: {
 
 export function Button({ label, icon, onPress, disabled = false, busy = false, tone = 'blue', hint, style }: {
   label: string; icon?: IconName; onPress: () => void; disabled?: boolean; busy?: boolean;
-  tone?: 'blue' | 'outline' | 'white'; hint?: string; style?: StyleProp<ViewStyle>;
+  tone?: 'blue' | 'outline' | 'white' | 'quiet'; hint?: string; style?: StyleProp<ViewStyle>;
 }) {
-  const color = tone === 'blue' ? stride.card : tone === 'white' ? stride.blueDeep : stride.ink;
+  const color = tone === 'blue' ? stride.onBlue : tone === 'white' ? stride.onWhite : tone === 'quiet' ? stride.danger : stride.ink;
   return <Press accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint} accessibilityState={{ disabled, busy }}
     disabled={disabled} onPress={onPress}
-    style={[styles.button, tone === 'blue' ? styles.buttonBlue : tone === 'white' ? styles.buttonWhite : styles.buttonOutline,
+    style={[styles.button, tone === 'blue' ? styles.buttonBlue : tone === 'white' ? styles.buttonWhite : tone === 'outline' && styles.buttonOutline,
       disabled && { opacity: interaction.disabledOpacity }, style]}>
     {icon && <Icon name={icon} size={20} color={color} />}
     <Text style={[styles.buttonText, { color }]} numberOfLines={1} maxFontSizeMultiplier={1.15}>{label}</Text>
@@ -184,7 +184,7 @@ const styles = StyleSheet.create({
   chipText: { fontFamily: type.textSemibold, fontSize: 12, lineHeight: 17, flexShrink: 1 },
   button: { minHeight: 52, borderRadius: radii.pill, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
   buttonBlue: { backgroundColor: stride.blue, ...elevation.mid },
-  buttonWhite: { backgroundColor: stride.card },
+  buttonWhite: { backgroundColor: stride.onBlue },
   buttonOutline: { backgroundColor: stride.card, borderWidth: 1, borderColor: stride.line },
   buttonText: { fontFamily: type.textBold, fontSize: 15, lineHeight: 20, letterSpacing: 0.3 },
   round: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },

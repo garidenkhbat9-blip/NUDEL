@@ -3,7 +3,7 @@ import type { Toasts } from "../../editor/feedback";
 import { LIMITS, missionProblem, newMission, pointsLength, type Mission, type MissionKind } from "../content";
 import type { MissionMap } from "../mission-map";
 import type { ContentStore } from "../store";
-import { field, km, numberInput, rewardName, notInAppYet, rewardSelect, segmented, textArea, textInput, toggle } from "../ui";
+import { field, km, numberInput, rewardName, reachesApp, rewardSelect, segmented, textArea, textInput, toggle } from "../ui";
 
 const KINDS: [MissionKind, string][] = [["visit", "Газар очих"], ["distance", "Зай гүйх"], ["territory", "Газар эзлэх"]];
 export const missionGoal = (m: Mission) => m.kind === "visit"
@@ -71,7 +71,7 @@ export class MissionsPage {
             !m.enabled ? h("span", { class: "chip", text: "Унтраалттай" }) : problem ? h("span", { class: "chip chip-warn", text: "Дутуу" }) : h("span", { class: "chip chip-on", text: "Идэвхтэй" })));
         }))
         : h("p", { class: "empty-note", text: "Даалгавар алга. Жишээ нь: «Зайсан толгойд хүр», «Нэг гүйлтээр 5 км», «30 шинэ нүд эзэл»." }),
-      notInAppYet(),
+      reachesApp(),
     );
   }
 

@@ -133,6 +133,16 @@ export function requestCloudSync(): void {
   })().catch(() => undefined).finally(() => { running = null; });
 }
 
+/** Asks the server to forget a run deleted on this phone. Quiet when offline or not allowed. */
+export function deleteCloudRun(id: string): void {
+  if (!supabase) return;
+  const client = supabase;
+  void ensureUserId().then(async userId => {
+    const { error } = await client.from('activities').delete().eq('id', id).eq('user_id', userId);
+    if (error) console.log(`[NUDEL sync] run not deleted from the cloud: ${error.message}`);
+  }).catch(error => console.log(`[NUDEL sync] run not deleted from the cloud: ${messageOf(error)}`));
+}
+
 /** Called once when the app opens: syncs now and whenever it returns to the foreground. */
 export function startCloudSync(): void {
   if (started) return;
