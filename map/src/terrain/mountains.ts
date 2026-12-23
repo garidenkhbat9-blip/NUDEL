@@ -153,14 +153,28 @@ const waiting = new WeakSet<Map>();
 const latestNight = new WeakMap<Map, boolean>();
 
 const STORE = "nudel-mountains";
-/** The rider's choice from the layers panel (on unless switched off on this device). */
+let defaultOn = true;
+const choice = () => { try { return localStorage.getItem(STORE); } catch { return null; } };
+/** The rider's choice from the layers panel; without one, the default published from the Studio. */
 export function mountainsEnabled(): boolean {
-  try { return localStorage.getItem(STORE) !== "off"; } catch { return true; }
+  const own = choice();
+  return own ? own !== "off" : defaultOn;
+}
+
+/** Sets what riders who never chose get; their own choice always wins. */
+export function setMountainsDefault(map: Map | undefined, on: boolean, night: boolean) {
+  const before = mountainsEnabled();
+  defaultOn = on;
+  if (map && mountainsEnabled() !== before) showMountains(map, on, night);
 }
 
 /** Switches the 3D mountains on or off and remembers it on this device. */
 export function setMountainsEnabled(map: Map, on: boolean, night: boolean) {
   try { localStorage.setItem(STORE, on ? "on" : "off"); } catch { /* not remembered */ }
+  showMountains(map, on, night);
+}
+
+function showMountains(map: Map, on: boolean, night: boolean) {
   if (on) { installMountains(map, night); return; }
   if (map.getTerrain()) map.setTerrain(null);
   for (const id of [SHADE_LAYER, RELIEF_LAYER]) if (map.getLayer(id)) map.removeLayer(id);

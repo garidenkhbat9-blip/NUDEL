@@ -17,6 +17,18 @@ import type { AssetMeta } from "./world/objects/model";
 import { h } from "./editor/dom";
 import { installCurrentLocation } from "@nudel/map/current-location";
 import { Publisher } from "./editor/publish";
+import { setMountainsDefault } from "@nudel/map/terrain/mountains";
+import { confirmDialog } from "./editor/feedback";
+import { ContentStore } from "./director/store";
+import { Pages } from "./director/pages";
+import { MissionMap } from "./director/mission-map";
+import { MissionsPage } from "./director/pages/missions";
+import { EventsPage } from "./director/pages/events";
+import { RulesPage } from "./director/pages/rules";
+import { EnvironmentPage } from "./director/pages/environment";
+import { OverviewPage, rememberBackup } from "./director/pages/overview";
+import { createBackup, readBackup, restoreBackup } from "./director/backup";
+import { dateText } from "./director/ui";
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -39,17 +51,20 @@ function syncUrl() {
 
 const world = createWorldMap($("#map"), { visual, time });
 
+/** Environment and Preview show the published default instead of the editor's own choice. */
+let shownTime: TimeChoice | null = null;
+
 function syncTheme() {
-  world.setTheme(visual, time);
+  world.setTheme(visual, shownTime ?? time);
   document.querySelectorAll<HTMLButtonElement>("[data-time]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.time === time)));
-  $("#env-key").textContent = themeKey(visual, effectivePhase(time, autoPhase));
+  $("#env-key").textContent = themeKey(visual, effectivePhase(shownTime ?? time, autoPhase));
   syncUrl();
 }
 
 document.querySelectorAll<HTMLButtonElement>("[data-time]").forEach((button) => button.addEventListener("click", () => {
   time = button.dataset.time as TimeChoice; write("studio-time", time); syncTheme();
 }));
-window.setInterval(() => { if (time === "auto") syncTheme(); }, 60_000);
+window.setInterval(() => { if ((shownTime ?? time) === "auto") syncTheme(); }, 60_000);
 
 $("#zoom-in").addEventListener("click", () => world.zoomBy(1));
 $("#zoom-out").addEventListener("click", () => world.zoomBy(-1));
@@ -105,6 +120,9 @@ syncTheme();
 // World editing: assets, placed objects, inspector, undo, saving
 // ---------------------------------------------------------------------------
 
+/** localStorage, or null where the browser blocks it. */
+function browserStorage(): Storage | null { try { return localStorage; } catch { return null; } }
+
 async function openStorage(): Promise<{ storage: WorldStorage; persistent: boolean }> {
   try {
     const storage = new IndexedDbStorage();
@@ -156,7 +174,14 @@ async function startEditor() {
   });
   layer.onModuleSize = (assetId, size) => modulesTab.rememberSize(assetId, size);
   const routes = new RouteEditor(state, toasts);
-  new Publisher({ state, storage, toasts, dialog }, $("#publish"), $("#publish-note"));
+  const content = new ContentStore(browserStorage());
+  const publisher = new Publisher({ state, storage, content, toasts, dialog, onPublished: () => { showPublishState(); if (pages.current === "overview") void overview.show(); } }, $("#publish"), $("#publish-note"));
+  let publishTimer: number | undefined;
+  const showPublishState = () => {
+    const { dirty } = publisher.status();
+    $("#publish-state").textContent = dirty ? "Draft" : "Published";
+    $("#publish-state").title = dirty ? "Publish хийгээгүй өөрчлөлт байна" : "Бүх өөрчлөлт publish хийгдсэн";
+  };
   routes.onChange(() => layer.setRouteEditing(routes.editing !== null));
   const inspector = new Inspector({
     root: $("#object-panel"), empty: $("#inspector-empty"), state,
@@ -212,8 +237,92 @@ async function startEditor() {
     renderHidden();
     undo.disabled = !state.canUndo;
     redo.disabled = !state.canRedo;
-    if (reason === "objects") saver.schedule(state.snapshot);
+    if (reason === "objects") { saver.schedule(state.snapshot); clearTimeout(publishTimer); publishTimer = window.setTimeout(showPublishState, 400); }
   });
+
+  // The other pages: missions, events, rules and the map's default look (src/director).
+  const missionMap = new MissionMap((points) => missions.setPoints(points));
+  const missions = new MissionsPage($("#page-missions"), { store: content, map: missionMap, toasts });
+  const events = new EventsPage($("#page-events"), { store: content, toasts });
+  const rules = new RulesPage($("#page-rules"), { store: content, toasts });
+  const night = () => effectivePhase(shownTime ?? time, autoPhase) === "night";
+  const environment = new EnvironmentPage($("#page-environment"), {
+    store: content,
+    preview: (e) => { shownTime = e.time; syncTheme(); setMountainsDefault(world.current(), e.mountains, night()); },
+  });
+  const overview = new OverviewPage($("#page-overview"), {
+    store: content, state, storage,
+    go: (page, id) => { pages.go(page); if (page === "missions") missions.edit(id ?? null); if (page === "events" && id) events.edit(id); },
+    publishState: () => publisher.status(),
+    backup: () => void saveBackup(), restore: (file) => void loadBackup(file),
+  });
+  content.onChange(() => {
+    showPublishState();
+    if (content.failed) { saveState.dataset.state = "error"; saveState.textContent = "Хадгалж чадсангүй — браузерын санах ой дүүрсэн байж магадгүй"; }
+    else if (persistent) showSave("saved");
+  });
+
+  const pages = new Pages((page, from) => {
+    if (from === "editor") { state.select(null); setBuildingTool(false); }
+    if (from === "missions") missions.hide();
+    if (from === "environment") { shownTime = null; syncTheme(); }
+    if (page === "missions") missions.show();
+    if (page === "events") events.show();
+    if (page === "rules") rules.show();
+    if (page === "environment") environment.show();
+    if (page === "overview") void overview.show();
+    world.current()?.resize();
+  });
+
+  // Preview: the live draft map at a phone's size, to look at only.
+  let previewing = false;
+  let pageBefore: typeof pages.current = "editor";
+  const setPreview = (on: boolean) => {
+    if (on === previewing) return;
+    if (on) { pageBefore = pages.current; if ($(".workspace").hidden) pages.go("editor"); state.select(null); setBuildingTool(false); missions.hide(); }
+    previewing = on;
+    document.body.classList.toggle("is-preview", on);
+    $("#preview-bar").hidden = !on;
+    shownTime = on || pages.current === "environment" ? content.content.environment.time : null;
+    syncTheme();
+    world.current()?.resize();
+    if (!on) { if (pages.current === "missions") missions.show(); pages.go(pageBefore); }
+    $(on ? "#preview-close" : "#preview").focus();
+  };
+  $("#preview").addEventListener("click", () => setPreview(true));
+  $("#preview-close").addEventListener("click", () => setPreview(false));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && previewing && !dialog.open) setPreview(false); });
+
+  const saveBackup = async () => {
+    try {
+      await saver.flush();
+      const now = new Date();
+      const { file, missing } = await createBackup(storage, content.content, now);
+      const link = h("a", { href: URL.createObjectURL(file), download: `nudel-studio-${dateText(now.getTime()).slice(0, 10).replace(/\./g, "-")}.nudel` });
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+      rememberBackup(now.getTime());
+      toasts.show(missing.length ? `Нөөц татагдлаа. ${missing.length} загварын файл алга байсан тул ороогүй: ${missing.join(", ")}.` : "Нөөц файл татагдлаа. Google Drive эсвэл өөр дискэнд хуулж хадгалаарай.", { ms: 9000, tone: missing.length ? "error" : "info" });
+      void overview.show();
+    } catch (error) { toasts.show(`Нөөцөлж чадсангүй: ${error instanceof Error ? error.message : String(error)}`, { tone: "error", ms: 9000 }); }
+  };
+  const loadBackup = async (file: File) => {
+    try {
+      const backup = await readBackup(file);
+      const ok = await confirmDialog(dialog, {
+        title: "Нөөцөөс сэргээх үү?",
+        body: `${dateText(Date.parse(backup.savedAt))}-ны нөөц: ${backup.draft.objects.length} объект, ${backup.assets.length} 3D загвар, ${backup.content.missions.length} даалгавар, ${backup.content.events.length} эвент. Энэ браузерт байгаа одоогийн ажил бүгд солигдоно, буцаах боломжгүй.`,
+        confirm: "Солиод сэргээх",
+      });
+      if (!ok) return;
+      await saver.flush();
+      await restoreBackup(storage, backup);
+      content.set(backup.content);
+      location.reload();
+    } catch (error) { toasts.show(error instanceof Error ? error.message : String(error), { tone: "error", ms: 9000 }); }
+  };
+  pages.start();
+  showPublishState();
 
   // Library panel open/closed (remembered); closed by default on narrow screens.
   const libraryPanel = $("#library");
@@ -225,7 +334,9 @@ async function startEditor() {
   };
   setLibrary(read("studio-library") ? read("studio-library") === "open" : window.innerWidth > 1100);
   toggle.addEventListener("click", () => {
-    const open = libraryPanel.hidden === true;
+    // From another page the button brings the Library itself.
+    const open = pages.current !== "editor" || libraryPanel.hidden === true;
+    pages.go("editor");
     setLibrary(open);
     if (open) $("#tab-assets").focus();
   });
@@ -248,6 +359,8 @@ async function startEditor() {
   let uninstall: (() => void) | undefined;
   world.onMapCreated((map) => {
     routes.attach(map);
+    missionMap.attach(map);
+    setMountainsDefault(map, content.content.environment.mountains, false);
     uninstall?.();
     uninstall = installInteractions(map, {
       viewport: $("#viewport"), state, layer,
@@ -255,6 +368,7 @@ async function startEditor() {
       place,
       remove,
       dialogOpen: () => dialog.open,
+      editing: () => pages.current === "editor" && !previewing,
       routeEditing: () => routes.editing !== null,
       buildingTool: {
         active: () => buildingToolOn,

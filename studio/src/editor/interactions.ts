@@ -14,6 +14,8 @@ interface Deps {
   place: (asset: AssetMeta, at: { lng: number; lat: number }) => void;
   remove: (id: string) => void;
   dialogOpen: () => boolean;
+  /** False on the other pages and in Preview: the map is then only looked at. */
+  editing: () => boolean;
   /** True while a route is being edited: map clicks add route points instead of clearing the selection. */
   routeEditing: () => boolean;
   /** "Replace building" tool: while active, clicks hide NUDEL buildings instead of picking objects. */
@@ -66,7 +68,7 @@ export function installInteractions(map: MlMap, deps: Deps): () => void {
   let buildingDown: { x: number; y: number } | null = null;
 
   const onPointerDown = (e: PointerEvent) => {
-    if (e.button !== 0 || !e.isPrimary) return;
+    if (e.button !== 0 || !e.isPrimary || !deps.editing()) return;
     const p = local(e);
     if (deps.buildingTool.active()) { pressedOnObject = true; buildingDown = p; return; }
     const onRotate = nearRotate(p.x, p.y);
@@ -90,6 +92,7 @@ export function installInteractions(map: MlMap, deps: Deps): () => void {
   };
 
   const onPointerMove = (e: PointerEvent) => {
+    if (!deps.editing()) return;
     const p = local(e);
     if (drag && e.pointerId === drag.pointerId) {
       e.stopPropagation();
@@ -158,7 +161,7 @@ export function installInteractions(map: MlMap, deps: Deps): () => void {
 
   // Dropping an asset card from the Library onto the map.
   const onDragOver = (e: DragEvent) => {
-    if (!e.dataTransfer?.types.includes(ASSET_DRAG_TYPE)) return;
+    if (!deps.editing() || !e.dataTransfer?.types.includes(ASSET_DRAG_TYPE)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
     viewport.dataset.dropping = "true";
@@ -179,7 +182,7 @@ export function installInteractions(map: MlMap, deps: Deps): () => void {
 
   // Keyboard editing of the selected object. Holding a key is one undo step (committed on key up).
   const onKeyDown = (e: KeyboardEvent) => {
-    if (isTyping(e.target) || deps.dialogOpen()) return;
+    if (!deps.editing() || isTyping(e.target) || deps.dialogOpen()) return;
     // Route points handle their own keys (Delete removes the point, not the object).
     if (e.target instanceof HTMLElement && e.target.closest(".route-pin")) return;
     const mod = e.ctrlKey || e.metaKey;

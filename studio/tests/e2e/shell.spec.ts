@@ -62,7 +62,7 @@ test("is usable from the keyboard", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(night).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#env-key")).toHaveText("neon-night");
-  await expect(page.getByRole("button", { name: "Publish" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Publish", exact: true })).toBeEnabled();
 });
 
 test("stacks the inspector under the map on narrow screens", async ({ page }) => {
@@ -70,7 +70,7 @@ test("stacks the inspector under the map on narrow screens", async ({ page }) =>
   await page.setViewportSize({ width: 700, height: 900 });
   await page.goto("/");
   const map = await page.locator("#viewport").boundingBox();
-  const inspector = await page.locator(".inspector").boundingBox();
+  const inspector = await page.locator(".inspector:not(.side-panel)").boundingBox();
   expect(inspector!.y).toBeGreaterThanOrEqual(map!.y + map!.height - 1);
   await page.screenshot({ path: "test-results/world-editor-narrow.png", fullPage: true });
 });

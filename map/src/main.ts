@@ -5,7 +5,8 @@ import { installCurrentLocation } from "./current-location";
 import { installTerritory } from "./territory-layer";
 import { installViewportBridge } from "./viewport-bridge";
 import { installPublishedWorld } from "./published-world";
-import { mountainsEnabled, mountainsSupported, setMountainsEnabled } from "./terrain/mountains";
+import { publishedEnvironment } from "./published-environment";
+import { mountainsEnabled, mountainsSupported, setMountainsDefault, setMountainsEnabled } from "./terrain/mountains";
 import type {
   AllPaintProperties,
 } from "maplibre-gl";
@@ -528,6 +529,17 @@ layersPanel.addEventListener("focusout", (event) => {
     setMountainsEnabled(map, on, phase === "night");
   });
 }
+
+// Defaults published from the Studio (Environment). A rider's own choice on this phone wins.
+void publishedEnvironment().then((environment) => {
+  if (!environment) return;
+  if (storedChoice("runub-time", ["auto", "day", "night", ""] as const, "") === "") {
+    timeMode = environment.time;
+    applyTheme();
+  }
+  setMountainsDefault(map, environment.mountains, phase === "night");
+  document.querySelector("#toggle-mountains")?.setAttribute("aria-checked", String(mountainsEnabled()));
+});
 
 document.querySelector("#toggle3d")?.addEventListener("click", () => {
   show3D = !show3D;

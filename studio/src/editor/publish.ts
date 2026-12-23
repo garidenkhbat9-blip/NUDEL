@@ -1,5 +1,7 @@
 import type { EditorState } from "../world/objects/editor-state";
 import type { WorldStorage } from "../world/objects/storage";
+import type { ContentStore } from "../director/store";
+import { problems, publishedContent } from "../director/content";
 import { MAX_PUBLISHED_FILE, PUBLISHED_DIR, createPublishedWorld } from "../world/published";
 import { confirmDialog, type Toasts } from "./feedback";
 import { h } from "./dom";
@@ -20,6 +22,14 @@ type Picker = (o: { id?: string; mode?: "readwrite"; startIn?: string }) => Prom
 const DB = "nudel-studio-publish";
 const KEY = "folder";
 const LAST = "studio-last-publish";
+/** What was published last, as a short print, to tell whether anything changed since. */
+const PRINT = "studio-published-print";
+function print(value: unknown): string {
+  const text = JSON.stringify(value);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
+  return `${text.length}-${(hash >>> 0).toString(36)}`;
+}
 
 function db(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -64,7 +74,7 @@ async function writeFile(dir: FileSystemDirectoryHandle, name: string, data: Blo
 
 export class Publisher {
   private busy = false;
-  private readonly deps: { state: EditorState; storage: WorldStorage; toasts: Toasts; dialog: HTMLDialogElement };
+  private readonly deps: { state: EditorState; storage: WorldStorage; content: ContentStore; toasts: Toasts; dialog: HTMLDialogElement; onPublished: () => void };
   private readonly button: HTMLButtonElement;
   private readonly note: HTMLElement;
   constructor(deps: Publisher["deps"], button: HTMLButtonElement, note: HTMLElement) {
@@ -74,6 +84,13 @@ export class Publisher {
     button.disabled = false;
     button.addEventListener("click", () => void this.publish());
     this.showLast();
+  }
+
+  private print(): string { return print([this.deps.state.snapshot, this.deps.content.content]); }
+  /** When it was last published from this browser, and whether anything changed since. */
+  status(): { last: number | null; dirty: boolean } {
+    const last = Date.parse(localStorage.getItem(LAST) ?? "");
+    return { last: Number.isFinite(last) ? last : null, dirty: localStorage.getItem(PRINT) !== this.print() };
   }
 
   private showLast(): void {
@@ -129,6 +146,12 @@ export class Publisher {
   async publish(): Promise<void> {
     if (this.busy) return;
     const { state, storage, toasts, dialog } = this.deps;
+    const draft = this.deps.content.content;
+    const unfinished = problems(draft);
+    const noFree = unfinished.find((p) => p.page === "rules");
+    if (noFree) { await this.explain("Publish хийх боломжгүй", `${noFree.text} (World Rules).`); return; }
+    const content = publishedContent(draft, new Date());
+    const printed = this.print();
     const metas = await storage.listAssets();
     const { world, missing } = createPublishedWorld(state.objects, state.hiddenBuildings, metas);
     if (missing.length) {
@@ -147,7 +170,7 @@ export class Publisher {
     const total = files.reduce((s, [, a]) => s + a.bytes, 0);
     const go = await confirmDialog(dialog, {
       title: "Publish хийх үү?",
-      body: `${world.objects.length} объект, ${world.hidden.length} нуусан барилга, ${files.length} 3D загвар (${mb(total)}) NUDEL\\map\\public\\${PUBLISHED_DIR} хавтсанд бичигдэнэ. Өмнөх publish-ийг солино. Push хийсний дараа газрын зураг болон апп дээр гарна.`,
+      body: `${world.objects.length} объект, ${world.hidden.length} нуусан барилга, ${files.length} 3D загвар (${mb(total)}), ${content.missions.length} даалгавар, ${content.events.length} эвент, дүр нээх дүрэм NUDEL\\map\\public\\${PUBLISHED_DIR} хавтсанд бичигдэнэ. Өмнөх publish-ийг солино. Push хийсний дараа газрын зураг болон апп дээр гарна.${unfinished.length ? ` Дутуу тул орохгүй: ${unfinished.map((p) => p.text).join("; ")}.` : ""}`,
       confirm: "Publish", tone: "primary",
     });
     if (!go) return;
@@ -176,10 +199,13 @@ export class Publisher {
         for await (const entry of assetsDir.values()) if (entry.kind === "file" && /\.(glb|gltf)$/i.test(entry.name) && !keep.has(entry.name)) stale.push(entry.name);
         for (const name of stale) await assetsDir.removeEntry(name);
       }
+      await writeFile(dir, "content.json", JSON.stringify(content, null, 1));
       // world.json last: the map never sees a world whose models are not written yet.
       await writeFile(dir, "world.json", JSON.stringify(world, null, 1));
       localStorage.setItem(LAST, world.publishedAt);
+      localStorage.setItem(PRINT, printed);
       this.showLast();
+      this.deps.onPublished();
       this.done(target.root.name === "map" ? "NUDEL" : target.root.name);
     } catch (error) {
       console.error("[Studio] publish failed", error);
