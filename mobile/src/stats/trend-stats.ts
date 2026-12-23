@@ -1,10 +1,13 @@
 /** Month, streak and run-to-run comparisons for Home, Profile and the summary. Pure; Ulaanbaatar days. */
+import type { Badge, BadgeInput } from './badges';
 import { runStreak, ubDay, ubWeekday, WEEKDAY_SHORT } from './home-stats';
 
 const DAY_MS = 86_400_000;
 const UB_OFFSET_MS = 8 * 3_600_000;
 /** A shorter run says little about how fast someone is. */
 const BEST_PACE_MIN_METERS = 1000;
+/** Runs this long count towards the average pace, so a phone left recording at home does not. */
+export const PACE_MIN_METERS = 500;
 
 export type TrendRun = {
   id: string; startedAt: number; meters: number; seconds: number;
@@ -15,9 +18,12 @@ export type Trends = {
   month: { meters: number; runs: number; change: number | null; line: number[] };
   /** The newest runs with a pace, oldest first. */
   paces: { id: string; label: string; pace: number }[];
+  /** Average over those runs; null without one. */
+  pace: number | null;
   bestPace: number | null;
   streakDays: number;
-  calendar: { title: string; days: { day: number; ran: boolean; today: boolean; future: boolean }[]; active: number };
+  /** `offset`: empty cells before the 1st, weeks starting on Monday. */
+  calendar: { title: string; offset: number; days: { day: number; ran: boolean; today: boolean; future: boolean }[]; active: number };
 };
 
 const ubDate = (ms: number) => new Date(ms + UB_OFFSET_MS);
@@ -45,13 +51,16 @@ export function buildTrends(runs: readonly TrendRun[], now: number): Trends {
   }));
   const fast = runs.filter(run => run.paceSecondsPerKm !== null && run.meters >= BEST_PACE_MIN_METERS).map(run => run.paceSecondsPerKm!);
 
+  const paced = runs.filter(run => run.paceSecondsPerKm !== null && run.meters >= PACE_MIN_METERS);
+
   return {
     month: { meters, runs: current.length, change: before > 0 ? Math.round((meters / before - 1) * 100) : null, line },
-    paces: runs.filter(run => run.paceSecondsPerKm !== null).slice(0, 7).reverse()
+    paces: paced.slice(0, 7).reverse()
       .map(run => ({ id: run.id, label: WEEKDAY_SHORT[ubWeekday(ubDay(run.startedAt))], pace: run.paceSecondsPerKm! })),
+    pace: paced.length ? paced.reduce((sum, run) => sum + run.seconds, 0) / (total(paced) / 1000) : null,
     bestPace: fast.length ? Math.min(...fast) : null,
     streakDays: runStreak(runs.map(run => ({ id: run.id, started_at: run.startedAt, distance: run.meters, duration: run.seconds, status: 'completed' })), now),
-    calendar: { title: `${year} оны ${month + 1}-р сар`, days, active: days.filter(day => day.ran && !day.future).length },
+    calendar: { title: `${year} оны ${month + 1}-р сар`, offset: ubWeekday(first), days, active: days.filter(day => day.ran && !day.future).length },
   };
 }
 
@@ -81,4 +90,15 @@ export function compareRun(runs: readonly TrendRun[], startedAt: number): RunCom
 export function greeting(now: number): string {
   const hour = ubDate(now).getUTCHours();
   return hour >= 5 && hour < 11 ? 'Өглөөний мэнд,' : hour >= 11 && hour < 17 ? 'Өдрийн мэнд,' : 'Оройн мэнд,';
+}
+
+/** How far each badge is, for the ones still to earn. */
+export function badgeProgress(id: Badge['id'], totals: BadgeInput): { done: number; label: string } {
+  const [value, target, unit] = {
+    'first-run': [totals.runCount, 1, 'гүйлт'],
+    'fifty-km': [Math.floor(totals.totalMeters / 1000), 50, 'км'],
+    'seven-day-streak': [totals.longestStreakDays, 7, 'өдөр'],
+    'hundred-cells': [totals.territoryTotal, 100, 'нутаг'],
+  }[id] as [number, number, string];
+  return { done: Math.min(1, value / target), label: `${Math.min(value, target)}/${target} ${unit}` };
 }

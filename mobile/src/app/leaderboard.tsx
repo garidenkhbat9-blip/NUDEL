@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useEquippedRunner } from '@/characters/equipped';
 import { Icon } from '@/components/ui/icon';
-import { BAR_RISE, Card, Display, Metric, RingAvatar, ScreenHeader, Segment } from '@/components/ui/stride';
+import { BAR_RISE, Card, Display, LargeTitle, ListCard, Metric, RingAvatar, Segment } from '@/components/ui/stride';
 import { useLeaderboard, type LeaderboardEntry, type LeaderboardPeriod } from '@/leaderboard/use-leaderboard';
 import { stride, type } from '@/theme/tokens';
 
@@ -48,14 +48,14 @@ export default function LeaderboardScreen() {
   const alone = entries.every(entry => entry.isMe);
 
   return <ScrollView
-    style={{ flex: 1, backgroundColor: stride.canvas }}
+    style={{ flex: 1, backgroundColor: stride.wash }}
     contentContainerStyle={{
       gap: 14, paddingTop: insets.top + 6, paddingBottom: 32 + BAR_RISE,
       paddingLeft: insets.left + 16, paddingRight: insets.right + 16,
     }}
     showsVerticalScrollIndicator={false}
   >
-    <ScreenHeader title="ТЭРГҮҮЛЭГЧИД" />
+    <LargeTitle title="ТЭРГҮҮЛЭГЧИД" />
     <Segment items={periods} value={period} onChange={setPeriod} />
     <View style={styles.note}>
       <Icon name="calendar" size={16} color={stride.muted} />
@@ -64,7 +64,7 @@ export default function LeaderboardScreen() {
 
     <Podium entries={alone ? [] : entries.slice(0, 3)} portrait={portrait} />
 
-    <Card style={{ padding: 0, overflow: 'hidden' }}>
+    <ListCard>
       <View style={styles.head}><Display size={20}>ЭРЭМБЭ</Display></View>
       {alone
         ? <>
@@ -75,7 +75,7 @@ export default function LeaderboardScreen() {
           {entries.slice(3).map(entry => <Row key={`${entry.rank}-${entry.name}`} entry={entry} rank={String(entry.rank)} portrait={portrait} />)}
           {!entries.slice(3).some(entry => entry.isMe) && <Row entry={me} rank={String(me.rank)} portrait={portrait} />}
         </>}
-    </Card>
+    </ListCard>
   </ScrollView>;
 }
 

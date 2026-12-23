@@ -4,7 +4,7 @@ import test from 'node:test';
 import { build } from 'esbuild';
 
 const bundle = await build({ entryPoints: ['src/stats/trend-stats.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
-const { buildTrends, compareRun, greeting } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
+const { badgeProgress, buildTrends, compareRun, greeting } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
 const ub = (month, day, hour = 12, year = 2026) => Date.UTC(year, month - 1, day, hour - 8);
 const NOW = ub(12, 15);
 const run = (id, startedAt, meters, pace = 300, fresh = null) => ({ id, startedAt, meters, seconds: 1800, paceSecondsPerKm: pace, fresh });
@@ -36,4 +36,20 @@ test('best pace ignores very short runs and a run compares with the one before',
 });
 test('greeting follows Ulaanbaatar time', () => {
   assert.deepEqual([greeting(ub(12, 1, 7)), greeting(ub(12, 1, 12)), greeting(ub(12, 1, 23))], ['Өглөөний мэнд,', 'Өдрийн мэнд,', 'Оройн мэнд,']);
+});
+test('a phone left recording indoors never sets a pace', () => {
+  const trends = buildTrends([run('b', ub(12, 15), 4, 820000), run('a', ub(12, 14), 1000, 1800)], NOW);
+  assert.equal(trends.pace, 1800);
+  assert.equal(trends.paces.length, 1);
+  assert.equal(buildTrends([run('b', ub(12, 15), 4, 820000)], NOW).pace, null);
+});
+test('the calendar starts its weeks on Monday', () => {
+  // 1 December 2026 is a Tuesday.
+  assert.equal(buildTrends([], NOW).calendar.offset, 1);
+});
+test('badge progress stops at the target', () => {
+  const totals = { runCount: 7, totalMeters: 12400, longestStreakDays: 2, territoryTotal: 4 };
+  assert.deepEqual(badgeProgress('first-run', totals), { done: 1, label: '1/1 гүйлт' });
+  assert.deepEqual(badgeProgress('hundred-cells', totals), { done: .04, label: '4/100 нутаг' });
+  assert.equal(badgeProgress('fifty-km', totals).label, '12/50 км');
 });

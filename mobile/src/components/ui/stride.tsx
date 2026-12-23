@@ -1,20 +1,59 @@
-import type { PropsWithChildren, ReactNode } from 'react';
+import { useState, type PropsWithChildren, type ReactNode } from 'react';
 import { router } from 'expo-router';
 import { Image } from 'expo-image';
-import { Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
-import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
+import { Pressable, StyleSheet, Text, View, type PressableProps, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import Animated, { cubicBezier } from 'react-native-reanimated';
+import Svg, { Circle, Defs, LinearGradient, Path, Polygon, Stop } from 'react-native-svg';
 import { Icon, type IconName } from '@/components/ui/icon';
-import { interaction, stride, type } from '@/theme/tokens';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
+import { elevation, interaction, motion, radii, space, stride, type } from '@/theme/tokens';
 
 /** Building blocks of the Stitch design: white cards, poster headlines, blue actions. */
 
 /** How far the bar's run button rises over a screen; scrolling content ends above it. */
 export const BAR_RISE = 24;
 
-const press = { opacity: interaction.pressOpacity, transform: [{ scale: interaction.pressScale }] };
+const EASE_OUT = cubicBezier(0.23, 1, 0.32, 1);
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-export function Card({ children, style }: PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) {
-  return <View style={[styles.card, style]}>{children}</View>;
+/** Everything tappable answers the moment a finger lands: it sinks a little, off the JS thread. */
+export function Press({ style, children, onPressIn, onPressOut, ...props }: Omit<PressableProps, 'style' | 'children'> & PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) {
+  const [down, setDown] = useState(false);
+  const reduced = useReducedMotion();
+  return <AnimatedPressable {...props} pressRetentionOffset={12}
+    onPressIn={event => { setDown(true); onPressIn?.(event); }}
+    onPressOut={event => { setDown(false); onPressOut?.(event); }}
+    style={[style, {
+      transform: [{ scale: down && !reduced ? interaction.pressScale : 1 }], transitionProperty: 'transform',
+      transitionDuration: motion.press, transitionTimingFunction: EASE_OUT,
+    }, down && reduced && { opacity: interaction.pressOpacity }]}>{children}</AnimatedPressable>;
+}
+
+/** Three depths: `high` for a screen's one lead, `mid` for what follows it, `low` for the rest. */
+export function Card({ children, level = 'low', style }: PropsWithChildren<{ level?: 'low' | 'mid' | 'high'; style?: StyleProp<ViewStyle> }>) {
+  return <View style={[styles.card, elevation[level], style]}>{children}</View>;
+}
+
+/** Rows clipped to the card's corners; the clip sits inside, or iOS would cut the shadow off too. */
+export function ListCard({ children }: PropsWithChildren) {
+  return <Card style={{ padding: 0 }}><View style={{ borderRadius: radii.md, overflow: 'hidden' }}>{children}</View></Card>;
+}
+
+const HEX = 34;
+/** The territory grid, faint, behind a blue lead card. */
+export function HexField() {
+  const cells = Array.from({ length: 7 * 13 }, (_, index) => {
+    const row = Math.floor(index / 13), column = index % 13, width = Math.sqrt(3) * HEX;
+    const x = column * width + (row % 2) * width / 2, y = row * HEX * 1.5;
+    const points = Array.from({ length: 6 }, (__, corner) => {
+      const angle = Math.PI / 3 * corner - Math.PI / 2;
+      return `${(x + (HEX - 2) * Math.cos(angle)).toFixed(1)},${(y + (HEX - 2) * Math.sin(angle)).toFixed(1)}`;
+    }).join(' ');
+    return { points, fill: [0.05, 0.02, 0.09, 0.03, 0.06][(row * 3 + column * 7) % 5] };
+  });
+  return <Svg style={StyleSheet.absoluteFill} width={700} height={360}>
+    {cells.map((cell, index) => <Polygon key={index} points={cell.points} fill={stride.card} fillOpacity={cell.fill} />)}
+  </Svg>;
 }
 
 /** Oswald, upper case. It has Ө and Ү, unlike the fonts used for numbers. */
@@ -54,26 +93,30 @@ export function Chip({ label, icon, tone = 'plain', style }: {
 
 export function Button({ label, icon, onPress, disabled = false, busy = false, tone = 'blue', hint, style }: {
   label: string; icon?: IconName; onPress: () => void; disabled?: boolean; busy?: boolean;
-  tone?: 'blue' | 'outline'; hint?: string; style?: StyleProp<ViewStyle>;
+  tone?: 'blue' | 'outline' | 'white'; hint?: string; style?: StyleProp<ViewStyle>;
 }) {
-  const color = tone === 'blue' ? stride.card : stride.ink;
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint} accessibilityState={{ disabled, busy }}
+  const color = tone === 'blue' ? stride.card : tone === 'white' ? stride.blueDeep : stride.ink;
+  return <Press accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint} accessibilityState={{ disabled, busy }}
     disabled={disabled} onPress={onPress}
-    style={({ pressed }) => [styles.button, tone === 'blue' ? styles.buttonBlue : styles.buttonOutline,
-      disabled && { opacity: interaction.disabledOpacity }, pressed && press, style]}>
+    style={[styles.button, tone === 'blue' ? styles.buttonBlue : tone === 'white' ? styles.buttonWhite : styles.buttonOutline,
+      disabled && { opacity: interaction.disabledOpacity }, style]}>
     {icon && <Icon name={icon} size={20} color={color} />}
     <Text style={[styles.buttonText, { color }]} numberOfLines={1} maxFontSizeMultiplier={1.15}>{label}</Text>
-  </Pressable>;
+  </Press>;
 }
 
 /** A 48 dp round button. */
 export function RoundButton({ icon, label, onPress, color = stride.ink, style }: {
   icon: IconName; label: string; onPress: () => void; color?: string; style?: StyleProp<ViewStyle>;
 }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
-    style={({ pressed }) => [styles.round, style, pressed && press]}>
+  return <Press accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={[styles.round, style]}>
     <Icon name={icon} size={22} color={color} />
-  </Pressable>;
+  </Press>;
+}
+
+/** The top of a tab's own screen: a large title, no way back because there is nowhere to go back to. */
+export function LargeTitle({ title, right }: { title: string; right?: ReactNode }) {
+  return <View style={styles.large}><Display size={34} style={{ flexShrink: 1 }}>{title}</Display>{right}</View>;
 }
 
 /** Back on the left, a centred title, and room for one thing on the right. */
@@ -88,11 +131,17 @@ export function ScreenHeader({ title, onBack = () => router.navigate('/'), right
 export function Segment<T extends string>({ items, value, onChange }: {
   items: readonly { id: T; label: string }[]; value: T; onChange: (id: T) => void;
 }) {
+  const reduced = useReducedMotion(), index = items.findIndex(item => item.id === value);
   return <View style={styles.segment} accessibilityRole="tablist">
+    <View style={styles.segmentLane} pointerEvents="none">
+      <Animated.View style={[styles.segmentThumb, {
+        width: `${100 / items.length}%`, transform: [{ translateX: `${index * 100}%` }],
+        transitionProperty: 'transform', transitionDuration: reduced ? 0 : motion.select, transitionTimingFunction: EASE_OUT,
+      }]} />
+    </View>
     {items.map(item => {
       const on = item.id === value;
-      return <Pressable key={item.id} onPress={() => onChange(item.id)} accessibilityRole="tab" accessibilityState={{ selected: on }}
-        style={[styles.segmentItem, on && styles.segmentOn]}>
+      return <Pressable key={item.id} onPress={() => onChange(item.id)} accessibilityRole="tab" accessibilityState={{ selected: on }} style={styles.segmentItem}>
         <Text style={[styles.segmentText, on && { color: stride.ink, fontFamily: type.textBold }]} numberOfLines={1} maxFontSizeMultiplier={1.15}>{item.label}</Text>
       </Pressable>;
     })}
@@ -126,25 +175,25 @@ export function RunningMan({ size = 28, color = stride.ink }: { size?: number; c
 }
 
 const styles = StyleSheet.create({
-  card: {
-    backgroundColor: stride.card, borderRadius: 20, borderWidth: 1, borderColor: stride.line, padding: 16,
-    shadowColor: '#000000', shadowOpacity: 0.04, shadowRadius: 10, shadowOffset: { width: 0, height: 2 }, elevation: 1,
-  },
+  card: { backgroundColor: stride.card, borderRadius: radii.md, padding: space.md },
   display: { fontFamily: type.display, color: stride.ink, letterSpacing: 0.2 },
   metric: { flexDirection: 'row', alignItems: 'baseline', gap: 4, minWidth: 0 },
   number: { fontFamily: type.metric, letterSpacing: -0.5, fontVariant: ['tabular-nums'], color: stride.ink, flexShrink: 1 },
   unit: { fontFamily: type.textMedium, fontSize: 13, lineHeight: 18, color: stride.muted },
-  chip: { minHeight: 30, borderRadius: 999, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 4, flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
+  chip: { minHeight: 30, borderRadius: radii.pill, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 4, flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
   chipText: { fontFamily: type.textSemibold, fontSize: 12, lineHeight: 17, flexShrink: 1 },
-  button: { minHeight: 52, borderRadius: 16, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
-  buttonBlue: { backgroundColor: stride.blue },
+  button: { minHeight: 52, borderRadius: radii.pill, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  buttonBlue: { backgroundColor: stride.blue, ...elevation.mid },
+  buttonWhite: { backgroundColor: stride.card },
   buttonOutline: { backgroundColor: stride.card, borderWidth: 1, borderColor: stride.line },
   buttonText: { fontFamily: type.textBold, fontSize: 15, lineHeight: 20, letterSpacing: 0.3 },
   round: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  large: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md },
   header: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   headerSide: { flex: 1, minWidth: 0 },
-  segment: { minHeight: 48, borderRadius: 24, backgroundColor: stride.line, padding: 4, flexDirection: 'row' },
-  segmentItem: { flex: 1, minHeight: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
-  segmentOn: { backgroundColor: stride.card },
+  segment: { minHeight: 48, borderRadius: radii.pill, backgroundColor: stride.line, padding: space.xs, flexDirection: 'row' },
+  segmentItem: { flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
+  segmentLane: { position: 'absolute', top: space.xs, bottom: space.xs, left: space.xs, right: space.xs },
+  segmentThumb: { height: '100%', borderRadius: radii.pill, backgroundColor: stride.card, ...elevation.low },
   segmentText: { fontFamily: type.textSemibold, fontSize: 13, lineHeight: 18, color: stride.muted },
 });

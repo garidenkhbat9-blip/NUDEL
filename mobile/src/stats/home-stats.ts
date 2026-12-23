@@ -105,9 +105,12 @@ export function relativeDay(startedAt: number, now: number): string {
   return `${date.getUTCMonth() + 1}/${date.getUTCDate()}`;
 }
 
+/** Slower than an hour per kilometre is a phone standing still, not a pace. */
+const SLOWEST_PACE = 3600;
+
 /** 372 → "6′12″" */
 export function formatPace(secondsPerKm: number | null): string {
-  if (secondsPerKm === null || !Number.isFinite(secondsPerKm) || secondsPerKm <= 0) return '—';
+  if (secondsPerKm === null || !Number.isFinite(secondsPerKm) || secondsPerKm <= 0 || secondsPerKm > SLOWEST_PACE) return '—';
   const total = Math.round(secondsPerKm);
   return `${Math.floor(total / 60)}′${String(total % 60).padStart(2, '0')}″`;
 }
@@ -124,6 +127,12 @@ export function formatKm(meters: number): string {
   const km = Math.max(0, meters) / 1000;
   if (km === 0) return '0';
   return km < 10 ? km.toFixed(1) : km.toFixed(0);
+}
+
+/** Short distances read in metres: 162 → 162 м, 5200 → 5.2 км. */
+export function formatDistance(meters: number): { value: string; unit: 'м' | 'км' } {
+  const whole = Math.round(Math.max(0, meters));
+  return whole > 0 && whole < 1000 ? { value: String(whole), unit: 'м' } : { value: formatKm(whole), unit: 'км' };
 }
 
 /** Consecutive running days that end today, or yesterday if today is still open. */

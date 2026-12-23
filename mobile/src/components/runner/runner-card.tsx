@@ -1,10 +1,11 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import { Image } from 'expo-image';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import type { CharacterSummary } from '../../../packages/runub-characters/src/catalog.mjs';
 import { getCharacterRepository } from '@/characters/catalog';
 import { Icon } from '@/components/ui/icon';
-import { stride, type } from '@/theme/tokens';
+import { Press } from '@/components/ui/stride';
+import { elevation, radii, stride, type } from '@/theme/tokens';
 
 /** Portrait of a runner, or of one of its outfits when a prepared outfit image exists. */
 function usePortrait(entry: CharacterSummary | undefined, outfitId?: string, assetVersion?: string) {
@@ -43,9 +44,9 @@ export const RunnerCard = memo(function RunnerCard({ name, entry, outfitId, asse
   label: string;
 }) {
   const uri = usePortrait(mark ? undefined : entry, outfitId, assetVersion);
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected }} aria-pressed={selected}
+  return <Press accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected }} aria-pressed={selected}
     onPress={onPress}
-    style={({ pressed }) => [styles.card, equipped && styles.equipped, selected && styles.selected, pressed && { opacity: 0.75 }]}>
+    style={[styles.card, equipped && styles.equipped, selected && styles.selected]}>
     <View style={styles.art}>
       {mark
         ? <Text style={styles.mark}>{mark}</Text>
@@ -55,13 +56,13 @@ export const RunnerCard = memo(function RunnerCard({ name, entry, outfitId, asse
     </View>
     <Text style={styles.name} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{equipped ? 'Сонгосон' : name}</Text>
     {equipped && <View style={styles.check}><Icon name="check" size={12} color={stride.card} /></View>}
-  </Pressable>;
+  </Press>;
 });
 
 const styles = StyleSheet.create({
-  card: { flex: 1, minWidth: 0, height: 112, borderRadius: 18, backgroundColor: stride.card, borderWidth: 1, borderColor: stride.line, padding: 8, alignItems: 'center', gap: 4 },
-  selected: { borderWidth: 2, borderColor: stride.blue, padding: 7 },
-  equipped: { borderWidth: 2, borderColor: stride.ink, padding: 7 },
+  card: { height: 116, borderRadius: radii.md, backgroundColor: stride.card, borderWidth: 2, borderColor: stride.card, padding: 7, alignItems: 'center', gap: 4, ...elevation.low },
+  selected: { borderColor: stride.blue },
+  equipped: { borderColor: stride.ink },
   art: { flex: 1, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
   image: { width: '100%', height: '100%' },
   mark: { fontSize: 26, color: stride.ink },

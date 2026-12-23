@@ -17,7 +17,7 @@ const bundle = await build({
   bundle: true, write: false, platform: 'node', format: 'esm',
 });
 const {
-  buildHomeStats, formatHomeDate, formatRunStartUB, formatHoursMinutes, formatKm, formatPace, readHomeStatsSource,
+  buildHomeStats, formatHomeDate, formatRunStartUB, formatDistance, formatHoursMinutes, formatKm, formatPace, readHomeStatsSource,
   relativeDay, routeThumbnailPath, runStreak, runTitleUB, ubWeekStart,
   RUN_DATABASE_SCHEMA, TERRITORY_DATABASE_SCHEMA,
 } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
@@ -58,6 +58,9 @@ test('relative days', () => {
 test('formatting', () => {
   assert.equal(formatPace(372), '6′12″');
   assert.equal(formatPace(null), '—');
+  assert.equal(formatPace(819981), '—');
+  assert.deepEqual([formatDistance(0), formatDistance(24.4), formatDistance(5200)],
+    [{ value: '0', unit: 'км' }, { value: '24', unit: 'м' }, { value: '5.2', unit: 'км' }]);
   assert.equal(formatHoursMinutes(4500), '1 ц 15 мин');
   assert.equal(formatHoursMinutes(900), '15 мин');
   assert.equal(formatKm(5200), '5.2');

@@ -12,7 +12,7 @@ const RUN = 60;
 type IconKind = 'home' | 'leaderboard' | 'runner' | 'profile';
 
 function TabIcon({ kind, color, active }: { kind: IconKind; color: string; active: boolean }) {
-  const line = { stroke: color, strokeWidth: active ? 2.2 : 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', fill: 'none' } as const;
+  const line = { stroke: color, strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', fill: active ? color : 'none' } as const;
   return <Svg width={24} height={24} viewBox="0 0 24 24">
     {kind === 'home' && <Path {...line} d="M4 10.5 12 4l8 6.5V20h-5.500v-6h-5v6H4Z" />}
     {kind === 'leaderboard' && <>
@@ -34,10 +34,7 @@ const Tab = memo(function Tab({ isFocused = false, kind, label, ...props }: Trig
   const color = isFocused ? stride.blueDeep : stride.muted;
   return <Pressable {...props} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: isFocused }} aria-selected={isFocused}
     style={({ pressed }) => [styles.tab, pressed && styles.pressed]}>
-    <View>
-      <TabIcon kind={kind} color={color} active={isFocused} />
-      {isFocused && <View style={styles.dot} />}
-    </View>
+    <TabIcon kind={kind} color={color} active={isFocused} />
     <Text numberOfLines={1} maxFontSizeMultiplier={1.15}
       style={[styles.label, { color, fontFamily: isFocused ? type.textBold : type.textMedium }]}>{label}</Text>
   </Pressable>;
@@ -76,7 +73,6 @@ const styles = StyleSheet.create({
   bar: { borderTopWidth: 1, borderTopColor: stride.line, backgroundColor: stride.card, overflow: 'visible' },
   row: { flex: 1, flexDirection: 'row', maxWidth: 520, width: '100%', alignSelf: 'center', overflow: 'visible' },
   tab: { flex: 1, minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', gap: 4 },
-  dot: { position: 'absolute', top: -3, right: -5, width: 8, height: 8, borderRadius: 4, backgroundColor: stride.blue },
   runTab: { flex: 1, minWidth: 64, alignItems: 'center', justifyContent: 'flex-start', marginTop: -BAR_RISE + 4, gap: 4 },
   run: {
     width: RUN, height: RUN, borderRadius: RUN / 2, borderWidth: 3, borderColor: stride.halo, backgroundColor: stride.card,
